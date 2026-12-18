@@ -1,17 +1,12 @@
 import { extractArticle } from "../lib/article";
 import { errorMessage } from "../lib/errors";
 import { fetchArticleHtml } from "../lib/fetch-article";
-import { buildPrompt } from "../lib/prompt";
+import { buildArticlePrompt, buildDiscussionPrompt } from "../lib/prompt";
+import type { GenerateRequest } from "../lib/protocol";
 import type { StoryThread } from "../lib/story";
 import type { Story } from "../lib/types";
-import { streamOverPort } from "./stream";
 
-export interface GenerationSink {
-  status(text: string): void;
-  delta(text: string): void;
-}
-
-interface ArticleMaterial {
+export interface ArticleMaterial {
   text: string | null;
   source: "web" | "hn" | null;
   error: string | null;
@@ -40,19 +35,42 @@ async function loadArticle(story: Story, signal: AbortSignal): Promise<ArticleMa
   return { text: null, source: null, error: null };
 }
 
-export async function runGeneration(
+export interface GenerationPlan {
+  /** Null when the article could not be read; the article model is skipped. */
+  articleRequest: GenerateRequest | null;
+  articleNotice: string | null;
+  discussionRequest: GenerateRequest;
+}
+
+/**
+ * Fetches the article material and builds the two independent requests:
+ * one focused on the article, one focused on the Hacker News discussion.
+ * The article text is included in both so the discussion pass can judge corrections.
+ */
+export async function prepareGeneration(
   thread: StoryThread,
   language: string,
   signal: AbortSignal,
-  sink: GenerationSink,
-): Promise<void> {
+): Promise<GenerationPlan> {
   const { story, thread: comments } = thread;
 
-  sink.status("Reading the article…");
   const article = await loadArticle(story, signal);
   if (signal.aborted) throw abortError();
 
-  const request = buildPrompt({
+  const articleRequest = article.text
+    ? buildArticlePrompt({
+        story,
+        language,
+        article: article.text,
+        articleSource: article.source ?? "web",
+      })
+    : null;
+
+  const articleNotice = articleRequest
+    ? null
+    : article.error?.trim() || "No article text was available for this story.";
+
+  const discussionRequest = buildDiscussionPrompt({
     story,
     language,
     article: article.text,
@@ -64,8 +82,7 @@ export async function runGeneration(
     totalComments: comments.total,
   });
 
-  sink.status("Connecting to the model…");
-  await streamOverPort(request, signal, (text) => sink.delta(text));
+  return { articleRequest, articleNotice, discussionRequest };
 }
 
 function abortError(): Error {

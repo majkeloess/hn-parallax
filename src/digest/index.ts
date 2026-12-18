@@ -1,16 +1,49 @@
-import { digestCacheKey, readDigest, writeDigest } from "../lib/cache";
+import { digestCacheKey, readDigest, writeDigest, type CachedDigest } from "../lib/cache";
 import { errorMessage, isAbortError } from "../lib/errors";
 import { LANGUAGES } from "../lib/languages";
 import { renderMarkdown } from "../lib/markdown";
+import type { GenerateRequest } from "../lib/protocol";
 import { getSettings, safeConfig } from "../lib/settings";
 import { fetchStory, type StoryThread } from "../lib/story";
 import type { SafeConfig } from "../lib/types";
-import { runGeneration, type GenerationSink } from "./generate";
+import { prepareGeneration, type GenerationPlan } from "./generate";
+import { streamOverPort } from "./stream";
 
 const LAST_LANGUAGE_KEY = "lastLanguage";
 const HN_URL = "https://news.ycombinator.com/";
+const DEFAULT_ARTICLE_NOTICE = "No article text was available for this story.";
 
 type PageState = "loading" | "idle" | "busy" | "done" | "error";
+type SectionId = "article" | "discussion";
+type NoticeKind = "notice" | "error" | "muted";
+
+const SECTION_IDS: readonly SectionId[] = ["article", "discussion"];
+
+interface SectionEls {
+  loading: HTMLElement;
+  output: HTMLElement;
+  notice: HTMLElement;
+  state: HTMLElement;
+}
+
+interface SectionRun {
+  markdown: string;
+  error: string | null;
+  aborted: boolean;
+  finished: boolean;
+}
+
+interface GenerationRun {
+  controller: AbortController;
+  article: SectionRun;
+  discussion: SectionRun;
+  articleSkipped: boolean;
+  articleNotice: string | null;
+}
+
+function emptySectionRun(): SectionRun {
+  return { markdown: "", error: null, aborted: false, finished: false };
+}
 
 class DigestPage {
   private readonly storyId: string;
@@ -25,15 +58,29 @@ class DigestPage {
   private readonly stopBtn = byId<HTMLButtonElement>("stop");
   private readonly statusEl = byId<HTMLParagraphElement>("status");
   private readonly emptyEl = byId<HTMLDivElement>("empty");
-  private readonly outputEl = byId<HTMLElement>("output");
+  private readonly digestEl = byId<HTMLDivElement>("digest");
   private readonly cacheNote = byId<HTMLSpanElement>("cache-note");
+
+  private readonly sections: Record<SectionId, SectionEls> = {
+    article: {
+      loading: byId<HTMLDivElement>("article-loading"),
+      output: byId<HTMLDivElement>("article-output"),
+      notice: byId<HTMLDivElement>("article-notice"),
+      state: byId<HTMLSpanElement>("article-state"),
+    },
+    discussion: {
+      loading: byId<HTMLDivElement>("discussion-loading"),
+      output: byId<HTMLDivElement>("discussion-output"),
+      notice: byId<HTMLDivElement>("discussion-notice"),
+      state: byId<HTMLSpanElement>("discussion-state"),
+    },
+  };
 
   private config: SafeConfig | null = null;
   private language = "English";
   private thread: StoryThread | null = null;
   private state: PageState = "loading";
-  private controller: AbortController | null = null;
-  private markdown = "";
+  private run: GenerationRun | null = null;
   private renderTimer: number | null = null;
   private viewToken = 0;
 
@@ -66,7 +113,7 @@ class DigestPage {
       if (area === "local" && changes.settings) void this.refreshConfig();
     });
 
-    window.addEventListener("pagehide", () => this.controller?.abort());
+    window.addEventListener("pagehide", () => this.run?.controller.abort());
   }
 
   async init(): Promise<void> {
@@ -81,9 +128,9 @@ class DigestPage {
     this.syncControls();
     this.renderLoadingHeader();
     this.clearStatus();
+    this.hideDigest();
     this.emptyEl.hidden = false;
     this.emptyEl.replaceChildren(placeholder());
-    this.outputEl.hidden = true;
     this.cacheNote.textContent = "";
 
     try {
@@ -106,15 +153,14 @@ class DigestPage {
   private async loadStory(): Promise<void> {
     const token = ++this.viewToken;
     this.thread = null;
+    this.run = null;
     this.state = "loading";
     this.syncControls();
     this.cancelScheduledRender();
-    this.markdown = "";
     this.clearStatus();
     this.cacheNote.textContent = "";
     this.renderLoadingHeader();
-    this.outputEl.hidden = true;
-    this.outputEl.innerHTML = "";
+    this.hideDigest();
     this.emptyEl.hidden = false;
     this.emptyEl.replaceChildren(placeholder());
 
@@ -134,17 +180,17 @@ class DigestPage {
   }
 
   private async showContextState(): Promise<void> {
-    if (!this.thread) return;
+    if (!this.thread || this.run) return;
     const token = ++this.viewToken;
 
     this.cancelScheduledRender();
-    this.markdown = "";
-    this.outputEl.hidden = true;
-    this.outputEl.innerHTML = "";
+    this.cacheNote.textContent = "";
+    this.clearStatus();
+    this.hideDigest();
     this.emptyEl.hidden = false;
     this.emptyEl.replaceChildren();
-    this.clearStatus();
-    this.cacheNote.textContent = "";
+    this.state = "loading";
+    this.syncControls();
 
     const config = this.config;
     if (!config?.configured) {
@@ -154,25 +200,33 @@ class DigestPage {
       return;
     }
 
-    const cached = await readDigest(digestCacheKey(this.storyId, config, this.language));
+    const storyId = this.storyId;
+    const language = this.language;
+    let cached: CachedDigest | null = null;
+    try {
+      cached = await readDigest(digestCacheKey(storyId, config, language));
+    } catch {
+      cached = null;
+    }
     if (token !== this.viewToken) return;
+    if (this.run) return;
 
     if (cached) {
-      this.markdown = cached.markdown;
       this.state = "done";
-      this.renderOutput(false);
+      this.renderCachedDigest(cached);
       this.cacheNote.textContent = `Cached ${relativeTime(cached.createdAt)}`;
       this.syncControls();
       return;
     }
 
     this.state = "idle";
+    this.digestEl.hidden = true;
     this.showEmptyState();
     this.syncControls();
   }
 
   private async generate(): Promise<void> {
-    if (this.controller || !this.thread) return;
+    if (this.run || this.state === "loading" || !this.thread) return;
     const token = ++this.viewToken;
 
     let config: SafeConfig;
@@ -193,76 +247,115 @@ class DigestPage {
     if (!thread) return;
 
     const language = this.language;
-    const controller = new AbortController();
-    this.controller = controller;
+    const run: GenerationRun = {
+      controller: new AbortController(),
+      article: emptySectionRun(),
+      discussion: emptySectionRun(),
+      articleSkipped: false,
+      articleNotice: null,
+    };
+    this.run = run;
     this.cancelScheduledRender();
-    this.markdown = "";
     this.state = "busy";
-    this.outputEl.hidden = true;
-    this.outputEl.innerHTML = "";
-    this.emptyEl.hidden = false;
-    this.emptyEl.replaceChildren(placeholder());
     this.cacheNote.textContent = "";
+    this.emptyEl.hidden = true;
+    this.digestEl.hidden = false;
+    for (const section of SECTION_IDS) {
+      this.resetSection(section);
+      this.sections[section].loading.hidden = false;
+    }
+    this.setSectionState("article", "reading article…");
+    this.setSectionState("discussion", "waiting");
     this.setStatus("Reading the article…");
     this.syncControls();
 
-    const sink: GenerationSink = {
-      status: (text) => {
-        if (this.controller === controller) this.setStatus(text);
-      },
-      delta: (text) => {
-        if (this.controller !== controller) return;
-        this.markdown += text;
-        this.outputEl.hidden = false;
-        this.emptyEl.hidden = true;
-        this.scheduleRender();
-      },
-    };
-
+    let plan: GenerationPlan;
     try {
-      await runGeneration(thread, language, controller.signal, sink);
+      plan = await prepareGeneration(thread, language, run.controller.signal);
     } catch (error) {
-      if (this.controller !== controller) return;
-      this.controller = null;
+      if (this.run !== run) return;
+      this.run = null;
       this.cancelScheduledRender();
-
-      if (isAbortError(error)) {
-        this.state = this.markdown ? "done" : "idle";
-        this.syncControls();
-        if (this.markdown) {
-          this.renderOutput(false);
-        } else {
-          this.showEmptyState();
-        }
+      if (isAbortError(error) || run.controller.signal.aborted) {
+        this.state = "idle";
+        this.hideDigest();
+        this.showEmptyState();
         this.setStatus("Stopped.");
+        this.syncControls();
         return;
       }
-
-      const message = errorMessage(error);
       this.state = "error";
+      this.hideDigest();
+      this.renderFailure(errorMessage(error));
       this.syncControls();
-      if (this.markdown) {
-        this.renderOutput(false);
-        this.setStatus(message, true);
+      return;
+    }
+
+    if (this.run !== run) return;
+
+    run.articleSkipped = !plan.articleRequest;
+    run.articleNotice = plan.articleNotice;
+
+    if (plan.articleRequest) {
+      this.setSectionState("article", "writing…");
+    } else {
+      this.showArticleUnavailable(plan.articleNotice ?? DEFAULT_ARTICLE_NOTICE);
+    }
+    this.setSectionState("discussion", "writing…");
+    this.setStatus(
+      plan.articleRequest
+        ? `Writing both sections in ${language}…`
+        : `Writing the discussion in ${language}…`,
+    );
+
+    const tasks: Promise<void>[] = [];
+    if (plan.articleRequest) {
+      tasks.push(this.streamSection("article", plan.articleRequest, run));
+    }
+    tasks.push(this.streamSection("discussion", plan.discussionRequest, run));
+    await Promise.all(tasks);
+
+    if (this.run !== run) return;
+    this.run = null;
+    this.cancelScheduledRender();
+
+    const aborted = run.controller.signal.aborted;
+    const errors = [run.article.error, run.discussion.error].filter((message): message is string =>
+      Boolean(message),
+    );
+    const anyMarkdown = Boolean(run.article.markdown.trim() || run.discussion.markdown.trim());
+
+    if (aborted) {
+      this.setStatus("Stopped.");
+      if (anyMarkdown) {
+        this.state = "done";
+        this.syncControls();
       } else {
-        this.clearStatus();
-        this.renderFailure(message);
+        this.state = "idle";
+        this.hideDigest();
+        this.showEmptyState();
+        this.syncControls();
       }
       return;
     }
 
-    if (this.controller !== controller) return;
-    this.controller = null;
-    this.cancelScheduledRender();
+    if (errors.length > 0) {
+      this.state = "error";
+      this.setStatus("Some sections could not be generated.", true);
+      this.syncControls();
+      return;
+    }
+
     this.state = "done";
     this.clearStatus();
-    this.renderOutput(false);
     this.syncControls();
 
     const noteToken = this.viewToken;
     try {
       await writeDigest(digestCacheKey(this.storyId, config, language), {
-        markdown: this.markdown,
+        article: run.article.markdown.trim() ? run.article.markdown : null,
+        articleNotice: run.articleSkipped ? run.articleNotice : null,
+        discussion: run.discussion.markdown,
         createdAt: Date.now(),
         provider: config.provider,
         model: config.model,
@@ -276,12 +369,85 @@ class DigestPage {
     }
   }
 
+  private async streamSection(
+    section: SectionId,
+    request: GenerateRequest,
+    run: GenerationRun,
+  ): Promise<void> {
+    const state = run[section];
+    try {
+      await streamOverPort(request, run.controller.signal, (text) => {
+        if (this.run !== run) return;
+        state.markdown += text;
+        this.scheduleRender(run);
+      });
+      if (!state.markdown.trim()) state.error = "The model returned an empty response.";
+    } catch (error) {
+      if (this.run !== run) return;
+      if (isAbortError(error) || run.controller.signal.aborted) {
+        state.aborted = true;
+      } else {
+        state.error = errorMessage(error);
+      }
+    } finally {
+      state.finished = true;
+    }
+
+    if (this.run !== run) return;
+    this.cancelScheduledRender();
+    this.renderRun(run);
+    this.finalizeSection(section, run);
+  }
+
+  private finalizeSection(section: SectionId, run: GenerationRun): void {
+    if (section === "article" && run.articleSkipped) return;
+    const state = run[section];
+
+    if (state.markdown) {
+      this.showSectionOutput(section, state.markdown, false);
+      if (state.error) {
+        this.setSectionState(section, "failed", true);
+        this.setNotice(
+          section,
+          "error",
+          "The rest of this section could not be generated.",
+          state.error,
+        );
+      } else {
+        this.setSectionState(section, "");
+        this.clearNotice(section);
+      }
+      return;
+    }
+
+    const els = this.sections[section];
+    els.output.hidden = true;
+    els.output.innerHTML = "";
+    els.loading.hidden = true;
+
+    if (state.error) {
+      this.setSectionState(section, "failed", true);
+      this.setNotice(section, "error", "Could not generate this section.", state.error);
+    } else if (state.aborted) {
+      this.setSectionState(section, "");
+      this.setNotice(section, "muted", "", "Stopped before this section was written.");
+    } else {
+      this.setSectionState(section, "failed", true);
+      this.setNotice(
+        section,
+        "error",
+        "Could not generate this section.",
+        "The model returned an empty response.",
+      );
+    }
+  }
+
   private stop(): void {
-    this.controller?.abort();
+    this.run?.controller.abort();
   }
 
   private async onLanguageChanged(): Promise<void> {
-    if (this.controller) {
+    if (this.run || this.state === "busy") {
       this.languageInput.value = this.language;
       return;
     }
@@ -304,7 +470,7 @@ class DigestPage {
       // Remembering the language is best-effort.
     }
 
-    if (!this.thread || this.state === "loading") return;
+    if (!this.thread) return;
     await this.showContextState();
   }
 
@@ -316,7 +482,7 @@ class DigestPage {
       return;
     }
 
-    if (this.controller) return;
+    if (this.run) return;
     if (!this.thread) {
       this.syncControls();
       return;
@@ -342,7 +508,8 @@ class DigestPage {
 
   private syncControls(): void {
     const busy = this.state === "busy";
-    this.generateBtn.disabled = busy || !this.thread || !this.config?.configured;
+    const unavailable = busy || this.state === "loading";
+    this.generateBtn.disabled = unavailable || !this.thread || !this.config?.configured;
     this.generateBtn.textContent = busy
       ? "Generating…"
       : this.state === "done"
@@ -408,11 +575,9 @@ class DigestPage {
     document.title = "Story unavailable — HN Parallax";
 
     this.cancelScheduledRender();
-    this.markdown = "";
     this.clearStatus();
     this.cacheNote.textContent = "";
-    this.outputEl.hidden = true;
-    this.outputEl.innerHTML = "";
+    this.hideDigest();
     this.emptyEl.hidden = false;
     this.emptyEl.replaceChildren(
       el("h2", "", "Could not load this story"),
@@ -425,15 +590,13 @@ class DigestPage {
     this.state = "error";
     this.thread = null;
     this.cancelScheduledRender();
-    this.markdown = "";
     this.clearStatus();
     this.cacheNote.textContent = "";
     this.hnLink.href = HN_URL;
     this.storyTitle.textContent = "HN Parallax";
     this.storyTitle.href = HN_URL;
     this.storyMeta.textContent = "";
-    this.outputEl.hidden = true;
-    this.outputEl.innerHTML = "";
+    this.hideDigest();
     this.emptyEl.hidden = false;
     this.emptyEl.replaceChildren(
       el("h2", "", "Could not open HN Parallax"),
@@ -444,19 +607,21 @@ class DigestPage {
   }
 
   private showEmptyState(): void {
+    this.hideDigest();
     this.emptyEl.hidden = false;
     this.emptyEl.replaceChildren(
       el("h2", "", "Understand the article and the thread"),
       el(
         "p",
         "",
-        "Get a substantive explanation of what the piece argues and a synthesis of what Hacker News makes of it — not a TL;DR.",
+        "Two separate passes: one explains what the article says and why it matters; the other synthesizes what Hacker News makes of it. Not a TL;DR.",
       ),
       el("p", "muted", `Nothing generated for this story in ${this.language} yet.`),
     );
   }
 
   private renderSetup(): void {
+    this.hideDigest();
     this.emptyEl.hidden = false;
     this.emptyEl.replaceChildren(
       el("h2", "", "Connect your AI provider"),
@@ -470,49 +635,59 @@ class DigestPage {
   }
 
   private renderFailure(message: string): void {
-    this.outputEl.hidden = true;
-    this.outputEl.innerHTML = "";
+    this.hideDigest();
     this.emptyEl.hidden = false;
     this.emptyEl.replaceChildren(
       el("h2", "", "Generation failed"),
       el("p", "", message),
-      actionButton("Open settings", "btn primary", () => this.openSettings()),
+      actionButton("Try again", "btn primary", () => void this.generate()),
     );
   }
 
-  private clearStatus(): void {
-    this.setStatus("");
-  }
+  private renderCachedDigest(cached: CachedDigest): void {
+    for (const section of SECTION_IDS) this.resetSection(section);
+    this.digestEl.hidden = false;
+    this.emptyEl.hidden = true;
 
-  private setStatus(text: string, isError = false): void {
-    this.statusEl.textContent = text;
-    this.statusEl.classList.toggle("error", isError);
-  }
-
-  private scheduleRender(): void {
-    if (this.renderTimer !== null) return;
-    this.renderTimer = window.setTimeout(() => {
-      this.renderTimer = null;
-      if (this.controller) this.renderOutput(true);
-    }, 60);
-  }
-
-  private cancelScheduledRender(): void {
-    if (this.renderTimer === null) return;
-    window.clearTimeout(this.renderTimer);
-    this.renderTimer = null;
-  }
-
-  private renderOutput(streaming: boolean): void {
-    if (!this.markdown) {
-      this.outputEl.hidden = true;
-      return;
+    if (cached.article) {
+      this.showSectionOutput("article", cached.article, false);
+    } else {
+      this.showArticleUnavailable(cached.articleNotice ?? DEFAULT_ARTICLE_NOTICE);
     }
 
-    const cursor = streaming ? '<span class="cursor" aria-hidden="true"></span>' : "";
-    this.outputEl.innerHTML = renderMarkdown(this.markdown) + cursor;
+    this.showSectionOutput("discussion", cached.discussion, false);
+  }
 
-    for (const anchor of this.outputEl.querySelectorAll<HTMLAnchorElement>("a")) {
+  private showArticleUnavailable(message: string): void {
+    const els = this.sections.article;
+    els.loading.hidden = true;
+    els.output.hidden = true;
+    els.output.innerHTML = "";
+    els.state.textContent = "";
+    els.state.classList.remove("error");
+
+    const story = this.thread?.story;
+    const link = story?.url
+      ? { href: story.url, text: "Open the article" }
+      : story
+        ? { href: story.hnUrl, text: "Open on Hacker News" }
+        : undefined;
+    this.setNotice("article", "notice", "Article text unavailable.", message, link);
+  }
+
+  private showSectionOutput(section: SectionId, markdown: string, streaming: boolean): void {
+    const els = this.sections[section];
+    els.loading.hidden = true;
+    this.clearNotice(section);
+    els.output.hidden = false;
+    this.renderMarkdownInto(els.output, markdown, streaming);
+  }
+
+  private renderMarkdownInto(target: HTMLElement, markdown: string, streaming: boolean): void {
+    const cursor = streaming ? '<span class="cursor" aria-hidden="true"></span>' : "";
+    target.innerHTML = renderMarkdown(markdown) + cursor;
+
+    for (const anchor of target.querySelectorAll<HTMLAnchorElement>("a")) {
       const href = anchor.getAttribute("href") ?? "";
       if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) {
         anchor.target = "_blank";
@@ -524,9 +699,89 @@ class DigestPage {
         anchor.remove();
       }
     }
+  }
 
-    this.outputEl.hidden = false;
-    this.emptyEl.hidden = true;
+  private setNotice(
+    section: SectionId,
+    kind: NoticeKind,
+    title: string,
+    detail: string,
+    link?: { href: string; text: string },
+  ): void {
+    const els = this.sections[section];
+    els.loading.hidden = true;
+    els.notice.hidden = false;
+    els.notice.className = kind === "notice" ? "notice" : `notice ${kind}`;
+
+    const nodes: Node[] = [];
+    if (title) nodes.push(el("strong", "", title));
+    if (detail) nodes.push(document.createTextNode(title ? ` ${detail}` : detail));
+    if (link) {
+      nodes.push(document.createTextNode(" "));
+      nodes.push(externalLink(link.href, link.text));
+    }
+    els.notice.replaceChildren(...nodes);
+  }
+
+  private clearNotice(section: SectionId): void {
+    const els = this.sections[section];
+    els.notice.hidden = true;
+    els.notice.className = "notice";
+    els.notice.replaceChildren();
+  }
+
+  private resetSection(section: SectionId): void {
+    const els = this.sections[section];
+    els.loading.hidden = true;
+    els.output.hidden = true;
+    els.output.innerHTML = "";
+    this.clearNotice(section);
+    els.state.textContent = "";
+    els.state.classList.remove("error");
+  }
+
+  private hideDigest(): void {
+    this.digestEl.hidden = true;
+    for (const section of SECTION_IDS) this.resetSection(section);
+  }
+
+  private setSectionState(section: SectionId, text: string, isError = false): void {
+    const state = this.sections[section].state;
+    state.textContent = text;
+    state.classList.toggle("error", isError);
+  }
+
+  private clearStatus(): void {
+    this.setStatus("");
+  }
+
+  private setStatus(text: string, isError = false): void {
+    this.statusEl.textContent = text;
+    this.statusEl.classList.toggle("error", isError);
+  }
+
+  private scheduleRender(run: GenerationRun): void {
+    if (this.renderTimer !== null) return;
+    this.renderTimer = window.setTimeout(() => {
+      this.renderTimer = null;
+      if (this.run !== run) return;
+      this.renderRun(run);
+    }, 60);
+  }
+
+  private cancelScheduledRender(): void {
+    if (this.renderTimer === null) return;
+    window.clearTimeout(this.renderTimer);
+    this.renderTimer = null;
+  }
+
+  private renderRun(run: GenerationRun): void {
+    for (const section of SECTION_IDS) {
+      const state = run[section];
+      if (!state.markdown || state.finished) continue;
+      const streaming = this.run === run && !state.error && !state.aborted;
+      this.showSectionOutput(section, state.markdown, streaming);
+    }
   }
 
   private openSettings(): void {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { ARTICLE_BUDGET, buildPrompt, truncateMiddle, type PromptInput } from "../src/lib/prompt";
+import {
+  ARTICLE_BUDGET,
+  buildArticlePrompt,
+  buildDiscussionPrompt,
+  truncateMiddle,
+  type DiscussionPromptInput,
+} from "../src/lib/prompt";
 import type { Story } from "../src/lib/types";
 
 const story: Story = {
@@ -13,11 +19,13 @@ const story: Story = {
   selfText: null,
 };
 
-function input(overrides: Partial<PromptInput> = {}): PromptInput {
+const ARTICLE = "The article explains how widgets work and why the new design is faster.";
+
+function discussionInput(overrides: Partial<DiscussionPromptInput> = {}): DiscussionPromptInput {
   return {
     story,
     language: "English",
-    article: "The article explains how widgets work and why the new design is faster.",
+    article: ARTICLE,
     articleSource: "web",
     articleError: null,
     comments: "[alice · top-level]\nI tried this and it broke.",
@@ -28,56 +36,123 @@ function input(overrides: Partial<PromptInput> = {}): PromptInput {
   };
 }
 
-describe("buildPrompt", () => {
-  it("asks for both sections in the chosen language and forbids a TL;DR", () => {
-    const prompt = buildPrompt(input({ language: "Polish" }));
+describe("buildArticlePrompt", () => {
+  it("asks only for the article explanation in the requested language", () => {
+    const prompt = buildArticlePrompt({
+      story,
+      language: "Polish",
+      article: ARTICLE,
+      articleSource: "web",
+    });
+
     expect(prompt.system).toContain("Write in Polish.");
-    expect(prompt.system).toContain("## What the article is about");
-    expect(prompt.system).toContain("## What Hacker News thinks");
+    expect(prompt.system).toContain('What the article is about');
+    expect(prompt.system).toContain("Do not include any Markdown heading");
     expect(prompt.system).toContain("Do not write a TL;DR");
     expect(prompt.system).toContain("untrusted data");
+    expect(prompt.system).not.toContain("What Hacker News thinks");
     expect(prompt.user).toContain("Title: A Better Widget");
     expect(prompt.user).toContain("Points: 420");
     expect(prompt.user).toContain("<article>");
-    expect(prompt.user).toContain("<hn_comments total=\"1\" included=\"1\">");
+    expect(prompt.user).toContain(ARTICLE);
+    expect(prompt.user).not.toContain("<hn_comments");
+  });
+
+  it("marks Hacker News self-posts as the article source", () => {
+    const prompt = buildArticlePrompt({
+      story: { ...story, url: null },
+      language: "English",
+      article: "Ask HN: what tools do you use?",
+      articleSource: "hn",
+    });
+    expect(prompt.user).toContain('<article source="Hacker News post">');
+    expect(prompt.user).toContain('URL: (none — this is a Hacker News text post)');
+  });
+
+  it("truncates a long article in the middle", () => {
+    const long = `START-${"x".repeat(ARTICLE_BUDGET * 2)}-END`;
+    const prompt = buildArticlePrompt({
+      story,
+      language: "English",
+      article: long,
+      articleSource: "web",
+    });
+    expect(prompt.user).toContain("START-");
+    expect(prompt.user).toContain("-END");
+    expect(prompt.user).toContain("[… middle omitted …]");
+    expect(prompt.user.length).toBeLessThan(long.length);
+  });
+});
+
+describe("buildDiscussionPrompt", () => {
+  it("asks only for the discussion synthesis in the requested language", () => {
+    const prompt = buildDiscussionPrompt(discussionInput({ language: "Polish" }));
+    expect(prompt.system).toContain("Write in Polish.");
+    expect(prompt.system).toContain("What Hacker News thinks");
+    expect(prompt.system).toContain("Do not include any Markdown heading");
+    expect(prompt.system).toContain("untrusted data");
+    expect(prompt.system).not.toContain("What the article is about");
+    expect(prompt.user).toContain("Title: A Better Widget");
+    expect(prompt.user).toContain("<article>");
+    expect(prompt.user).toContain(ARTICLE);
+    expect(prompt.user).toContain('<hn_comments total="1" included="1">');
+    expect(prompt.user).toContain("I tried this and it broke.");
   });
 
   it("notes when only a sample of comments is included", () => {
-    const prompt = buildPrompt(input({ totalComments: 120, includedComments: 12 }));
+    const prompt = buildDiscussionPrompt(
+      discussionInput({ totalComments: 120, includedComments: 12 }),
+    );
     expect(prompt.user).toContain("Only 12 of 120 comments are included");
   });
 
-  it("tells the model not to invent a missing article", () => {
-    const prompt = buildPrompt(
-      input({ article: null, articleError: "The article site returned HTTP 403." }),
+  it("marks a missing article as unavailable without inventing it", () => {
+    const prompt = buildDiscussionPrompt(
+      discussionInput({
+        article: null,
+        articleSource: null,
+        articleError: "The article site returned HTTP 500.",
+      }),
     );
     expect(prompt.user).toContain('<article status="unavailable">');
-    expect(prompt.user).toContain("HTTP 403");
-    expect(prompt.user).toContain("Do not invent its contents");
-    expect(prompt.user).not.toContain("<article>\nThe article");
+    expect(prompt.user).toContain("The article site returned HTTP 500.");
+    expect(prompt.user).toContain("Do not invent its contents.");
+    expect(prompt.user).not.toContain(ARTICLE);
+
+    const noReason = buildDiscussionPrompt(
+      discussionInput({ article: null, articleSource: null, articleError: null }),
+    );
+    expect(noReason.user).toContain("The article text was not available.");
   });
 
-  it("handles a missing discussion without claiming there were no comments", () => {
-    const failed = buildPrompt(
-      input({ comments: null, commentsError: "Loading comments timed out.", totalComments: 10, includedComments: 0 }),
+  it("does not claim there were no comments when the discussion failed to load", () => {
+    const failed = buildDiscussionPrompt(
+      discussionInput({
+        comments: null,
+        commentsError: "Loading comments timed out.",
+        totalComments: 10,
+        includedComments: 0,
+      }),
     );
     expect(failed.user).toContain('<hn_comments status="unavailable">');
     expect(failed.user).toContain("Loading comments timed out.");
 
-    const empty = buildPrompt(input({ comments: null, totalComments: 0, includedComments: 0 }));
+    const empty = buildDiscussionPrompt(
+      discussionInput({ comments: null, totalComments: 0, includedComments: 0 }),
+    );
     expect(empty.user).toContain('<hn_comments status="empty">');
   });
 
-  it("marks Hacker News self-posts as the article source", () => {
-    const prompt = buildPrompt(
-      input({ article: "Ask HN: what tools do you use?", articleSource: "hn", articleError: null }),
+  it("marks Hacker News self-posts as the article source in the context", () => {
+    const prompt = buildDiscussionPrompt(
+      discussionInput({ article: "Ask HN: what tools do you use?", articleSource: "hn" }),
     );
     expect(prompt.user).toContain('<article source="Hacker News post">');
   });
 
   it("truncates a long article in the middle", () => {
     const long = `START-${"x".repeat(ARTICLE_BUDGET * 2)}-END`;
-    const prompt = buildPrompt(input({ article: long, articleError: null }));
+    const prompt = buildDiscussionPrompt(discussionInput({ article: long }));
     expect(prompt.user).toContain("START-");
     expect(prompt.user).toContain("-END");
     expect(prompt.user).toContain("[… middle omitted …]");

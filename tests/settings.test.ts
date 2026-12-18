@@ -81,7 +81,7 @@ describe("isValidBaseUrl", () => {
 describe("digestCacheKey", () => {
   it("separates provider, model and language", () => {
     const base = digestCacheKey("42", { provider: "openai", model: "gpt-4.1-mini" }, "Polish");
-    expect(base).toBe("digest:v1:42:openai:gpt-4.1-mini:polish");
+    expect(base).toBe("digest:v2:42:openai:gpt-4.1-mini:polish");
     expect(digestCacheKey("42", { provider: "openai", model: "gpt-4.1-mini" }, "polish")).toBe(base);
     expect(digestCacheKey("42", { provider: "anthropic", model: "claude" }, "Polish")).not.toBe(base);
   });

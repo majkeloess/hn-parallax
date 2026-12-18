@@ -65,7 +65,36 @@
 
       <section class="content" aria-label="Parallax">
         <div id="empty" class="empty"></div>
-        <article id="output" class="markdown output" hidden></article>
+
+        <div id="digest" class="digest" hidden>
+          <section class="digest-section" aria-labelledby="article-heading">
+            <header class="section-head">
+              <h2 id="article-heading">What the article is about</h2>
+              <span id="article-state" class="section-state" aria-live="polite"></span>
+            </header>
+            <div id="article-loading" class="section-loading" hidden>
+              <div class="placeholder" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+            </div>
+            <div id="article-output" class="markdown section-body" hidden></div>
+            <div id="article-notice" class="notice" hidden></div>
+          </section>
+
+          <section class="digest-section" aria-labelledby="discussion-heading">
+            <header class="section-head">
+              <h2 id="discussion-heading">What Hacker News thinks</h2>
+              <span id="discussion-state" class="section-state" aria-live="polite"></span>
+            </header>
+            <div id="discussion-loading" class="section-loading" hidden>
+              <div class="placeholder" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+            </div>
+            <div id="discussion-output" class="markdown section-body" hidden></div>
+            <div id="discussion-notice" class="notice" hidden></div>
+          </section>
+        </div>
       </section>
 
       <footer class="foot">

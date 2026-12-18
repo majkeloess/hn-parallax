@@ -6,13 +6,15 @@ On Hacker News, a `| generate` link appears right after the comment count on sto
 
 1. Loads the story metadata and comments from the Hacker News Algolia API.
 2. Fetches and extracts the linked article (Readability, with a metadata/body fallback). Ask HN and other self-posts use their HN text.
-3. Sends the article text and a breadth-first sample of comments to the AI provider you configured.
-4. Streams back a Markdown analysis with exactly two sections:
-   - `## What the article is about`
-   - `## What Hacker News thinks`
+3. Runs two focused model calls in parallel:
+   - **What the article is about**: gets the article text only and explains what the piece argues and why it matters.
+   - **What Hacker News thinks**: gets the article text plus a breadth-first sample of comments and synthesizes the discussion.
+4. Streams each section into its own panel as it arrives.
 5. Caches successful results locally for 14 days per story, provider, model, and language.
 
-You can change the output language per story, generate in another language without losing the first, and stop a generation while it streams.
+If the article cannot be read (for example HTTP 403, a paywall block, or a PDF), the article model call is skipped and its panel shows the reason with a link to open the piece. The discussion synthesis still runs, with the prompt marking the article text as unavailable so the model does not invent it.
+
+You can change the output language per story, generate in another language without losing the first, and stop a generation while it streams. Stopped runs keep the partial output and are not cached.
 
 ## Install
 
@@ -56,7 +58,7 @@ npm run check       # typecheck + tests + build
 
 - `src/background.ts`: service worker; model listing, opening the digest page, and the streaming `generate` port.
 - `src/content/index.ts`: injects the `generate` link after comment links on Hacker News.
-- `src/digest/`: the HN-style digest page (`index.ts` UI/state, `generate.ts` article + prompt pipeline, `stream.ts` port client).
+- `src/digest/`: the HN-style digest page (`index.ts` UI/state and two parallel section streams, `generate.ts` article loading and the two prompt plans, `stream.ts` port client).
 - `src/options.*`: provider and model settings, cache management.
 - `src/lib/`: pure logic and API clients (`story.ts`, `article.ts`, `fetch-article.ts`, `providers.ts`, `prompt.ts`, `comments.ts`, `sse.ts`, `cache.ts`, `settings.ts`, `protocol.ts`).
 - `tests/`: Vitest coverage for the pure modules.
@@ -64,5 +66,6 @@ npm run check       # typecheck + tests + build
 ### Notes
 
 - The extension renders model output with `marked` and sanitizes it with DOMPurify; links open in a new tab with `noopener noreferrer`.
-- Article text and comments are wrapped as untrusted data in the prompt.
-- PDFs are not supported; pages that cannot be fetched still produce an answer based on the story metadata and comments, and the prompt tells the model the article was unavailable.
+- Article text and comments are wrapped as untrusted data in the prompts; each prompt asks for a section body without its heading, and the page supplies the headings.
+- PDFs are not supported. When a page cannot be fetched, the article call is skipped and only the discussion pass runs.
+- The article text is sent in both prompts so the discussion pass can judge whether commenters are correcting or misreading the piece.
