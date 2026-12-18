@@ -1,0 +1,27 @@
+{
+  "name": "hn-parallax",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome extension that opens an HN-style page explaining what a Hacker News article is about and what the discussion thinks.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm run test && npm run build"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.2"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/mozilla__readability": "^0.4.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

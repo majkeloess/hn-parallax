@@ -1,0 +1,225 @@
+import { clearDigests, countDigests } from "./lib/cache";
+import { errorMessage } from "./lib/errors";
+import { LANGUAGES } from "./lib/languages";
+import { sendRuntimeMessage } from "./lib/protocol";
+import {
+  getSettings,
+  hasUsableKey,
+  isConfigured,
+  isValidBaseUrl,
+  mergeSettings,
+  saveSettings,
+} from "./lib/settings";
+import type { ProviderId, Settings } from "./lib/types";
+
+const PROVIDER_HINTS: Record<ProviderId, string> = {
+  openai:
+    "Works with OpenAI, OpenRouter, Groq, Together, Ollama, LM Studio, and any OpenAI-compatible API. Local servers do not need a key; leave it empty.",
+  anthropic: "Uses the Anthropic Messages API. Create a key at console.anthropic.com.",
+  google: "Uses the Google Gemini API. Create a key at aistudio.google.com.",
+};
+
+function byId<T extends HTMLElement>(id: string): T {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Missing element #${id}`);
+  return node as T;
+}
+
+const form = byId<HTMLFormElement>("settings");
+const providerEl = byId<HTMLSelectElement>("provider");
+const providerHint = byId<HTMLParagraphElement>("provider-hint");
+const baseUrlField = byId<HTMLDivElement>("base-url-field");
+const baseUrlEl = byId<HTMLInputElement>("base-url");
+const apiKeyEl = byId<HTMLInputElement>("api-key");
+const toggleKeyBtn = byId<HTMLButtonElement>("toggle-key");
+const httpWarning = byId<HTMLParagraphElement>("http-warning");
+const modelEl = byId<HTMLInputElement>("model");
+const modelOptions = byId<HTMLDataListElement>("model-options");
+const modelHint = byId<HTMLParagraphElement>("model-hint");
+const loadModelsBtn = byId<HTMLButtonElement>("load-models");
+const languageEl = byId<HTMLInputElement>("language");
+const languageOptions = byId<HTMLDataListElement>("language-options");
+const saveStatus = byId<HTMLSpanElement>("save-status");
+const clearCacheBtn = byId<HTMLButtonElement>("clear-cache");
+const cacheStatus = byId<HTMLSpanElement>("cache-status");
+
+let saveTimer: number | null = null;
+
+function fillDatalist(datalist: HTMLDataListElement, values: readonly string[]): void {
+  datalist.replaceChildren();
+  for (const value of values) {
+    const option = document.createElement("option");
+    option.value = value;
+    datalist.append(option);
+  }
+}
+
+function draftSettings(): Settings {
+  return mergeSettings({
+    provider: providerEl.value,
+    apiKey: apiKeyEl.value,
+    baseUrl: baseUrlEl.value,
+    model: modelEl.value,
+    language: languageEl.value,
+  });
+}
+
+function applyProviderUi(): void {
+  const provider = providerEl.value === "anthropic" || providerEl.value === "google" ? providerEl.value : "openai";
+  baseUrlField.hidden = provider !== "openai";
+  providerHint.textContent = PROVIDER_HINTS[provider];
+  updateHttpWarning();
+}
+
+function updateHttpWarning(): void {
+  const usesPlainHttp = /^http:\/\//i.test(baseUrlEl.value.trim());
+  httpWarning.hidden = !(usesPlainHttp && apiKeyEl.value.trim().length > 0);
+}
+
+function showSave(text: string, isError: boolean): void {
+  saveStatus.textContent = text;
+  saveStatus.classList.toggle("error", isError);
+  if (saveTimer !== null) window.clearTimeout(saveTimer);
+  if (!isError) {
+    saveTimer = window.setTimeout(() => {
+      if (saveStatus.textContent === text) saveStatus.textContent = "";
+    }, 3000);
+  }
+}
+
+function showModelHint(text: string, isError = false): void {
+  modelHint.textContent = text;
+  modelHint.classList.toggle("error", isError);
+}
+
+function validateSettings(settings: Settings): string | null {
+  if (!settings.model) return "Enter a model name first.";
+  if (!isConfigured(settings)) {
+    if (!hasUsableKey(settings)) {
+      return settings.provider === "openai"
+        ? "Add an API key, or point the base URL at a local server that does not need one."
+        : "Add an API key for this provider.";
+    }
+    return "Check the provider settings.";
+  }
+  if (settings.provider === "openai" && !isValidBaseUrl(settings.baseUrl)) {
+    return "Enter a valid http(s) base URL.";
+  }
+  if (!settings.language) return "Choose a response language.";
+  return null;
+}
+
+function validateForListing(settings: Settings): string | null {
+  if (settings.provider === "openai") {
+    return isValidBaseUrl(settings.baseUrl) ? null : "Enter a valid http(s) base URL before loading models.";
+  }
+  return settings.apiKey.trim() ? null : "Add an API key before loading models.";
+}
+
+async function refreshCacheCount(): Promise<void> {
+  try {
+    const count = await countDigests();
+    cacheStatus.textContent = count > 0 ? `${count} ${count === 1 ? "digest" : "digests"} stored locally.` : "No cached digests.";
+  } catch {
+    cacheStatus.textContent = "";
+  }
+}
+
+async function init(): Promise<void> {
+  fillDatalist(languageOptions, LANGUAGES);
+
+  try {
+    const settings = await getSettings();
+    providerEl.value = settings.provider;
+    baseUrlEl.value = settings.baseUrl;
+    apiKeyEl.value = settings.apiKey;
+    modelEl.value = settings.model;
+    languageEl.value = settings.language;
+  } catch (error) {
+    showSave(errorMessage(error), true);
+  }
+
+  applyProviderUi();
+  await refreshCacheCount();
+}
+
+providerEl.addEventListener("change", applyProviderUi);
+baseUrlEl.addEventListener("input", updateHttpWarning);
+apiKeyEl.addEventListener("input", updateHttpWarning);
+
+toggleKeyBtn.addEventListener("click", () => {
+  const showing = apiKeyEl.type === "text";
+  apiKeyEl.type = showing ? "password" : "text";
+  toggleKeyBtn.textContent = showing ? "Show" : "Hide";
+});
+
+loadModelsBtn.addEventListener("click", async () => {
+  const settings = draftSettings();
+  const problem = validateForListing(settings);
+  if (problem) {
+    showModelHint(problem, true);
+    return;
+  }
+
+  loadModelsBtn.disabled = true;
+  showModelHint("Loading models…");
+  try {
+    const result = await sendRuntimeMessage<{ models: string[] }>({
+      type: "list-models",
+      settings,
+    });
+    fillDatalist(modelOptions, result.models);
+    showModelHint(
+      result.models.length > 0
+        ? `${result.models.length} models loaded. Start typing in the model field to choose one.`
+        : "No models were returned. You can type the model name manually.",
+    );
+  } catch (error) {
+    showModelHint(errorMessage(error), true);
+  } finally {
+    loadModelsBtn.disabled = false;
+  }
+});
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const settings = draftSettings();
+  const problem = validateSettings(settings);
+  if (problem) {
+    showSave(problem, true);
+    return;
+  }
+
+  try {
+    await saveSettings(settings);
+    providerEl.value = settings.provider;
+    baseUrlEl.value = settings.baseUrl;
+    apiKeyEl.value = settings.apiKey;
+    modelEl.value = settings.model;
+    languageEl.value = settings.language;
+    applyProviderUi();
+    showSave("Saved.", false);
+  } catch (error) {
+    showSave(errorMessage(error), true);
+  }
+});
+
+clearCacheBtn.addEventListener("click", async () => {
+  if (!window.confirm("Delete all cached digests?")) return;
+  clearCacheBtn.disabled = true;
+  try {
+    const removed = await clearDigests();
+    cacheStatus.textContent =
+      removed > 0
+        ? `Removed ${removed} cached ${removed === 1 ? "digest" : "digests"}.`
+        : "No cached digests to remove.";
+    cacheStatus.classList.remove("error");
+  } catch (error) {
+    cacheStatus.textContent = errorMessage(error);
+    cacheStatus.classList.add("error");
+  } finally {
+    clearCacheBtn.disabled = false;
+  }
+});
+
+void init();
