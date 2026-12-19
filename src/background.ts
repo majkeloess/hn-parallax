@@ -7,7 +7,8 @@ import type {
 } from "./lib/protocol";
 import { listModels, streamCompletion } from "./lib/providers";
 import { retryTransient } from "./lib/retry";
-import { getSettings, mergeSettings } from "./lib/settings";
+import { isExtensionPageSender, isOpenDigestSender } from "./lib/sender";
+import { getSettings, isValidBaseUrl, mergeSettings } from "./lib/settings";
 
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === "install") void chrome.runtime.openOptionsPage();
@@ -17,19 +18,34 @@ chrome.action.onClicked.addListener(() => {
   void chrome.runtime.openOptionsPage();
 });
 
-chrome.runtime.onMessage.addListener((message: RuntimeRequest, _sender, sendResponse) => {
-  handleMessage(message).then(
+chrome.runtime.onMessage.addListener((message: RuntimeRequest, sender, sendResponse) => {
+  handleMessage(message, sender).then(
     (data) => sendResponse({ ok: true, data } satisfies RuntimeResponse),
     (error: unknown) => sendResponse({ ok: false, error: errorMessage(error) } satisfies RuntimeResponse),
   );
   return true;
 });
 
-async function handleMessage(message: RuntimeRequest): Promise<unknown> {
+async function handleMessage(
+  message: RuntimeRequest,
+  sender: chrome.runtime.MessageSender,
+): Promise<unknown> {
+  const extensionOriginUrl = chrome.runtime.getURL("");
   switch (message?.type) {
-    case "list-models":
-      return { models: await listModels(mergeSettings(message.settings)) };
+    case "list-models": {
+      if (!isExtensionPageSender(sender, chrome.runtime.id, extensionOriginUrl)) {
+        throw new Error("Unauthorized request.");
+      }
+      const settings = mergeSettings(message.settings);
+      if (settings.provider === "openai" && !isValidBaseUrl(settings.baseUrl)) {
+        throw new Error("Invalid provider base URL.");
+      }
+      return { models: await listModels(settings) };
+    }
     case "open-digest":
+      if (!isOpenDigestSender(sender, chrome.runtime.id, extensionOriginUrl)) {
+        throw new Error("Unauthorized request.");
+      }
       if (typeof message.id !== "string" || !/^\d+$/.test(message.id)) {
         throw new Error("Invalid story id.");
       }
@@ -43,6 +59,10 @@ async function handleMessage(message: RuntimeRequest): Promise<unknown> {
 // One port per section stream. The page stops a stream by disconnecting its port.
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "generate") return;
+  if (!isExtensionPageSender(port.sender, chrome.runtime.id, chrome.runtime.getURL(""))) {
+    port.disconnect();
+    return;
+  }
   const controller = new AbortController();
   let started = false;
 

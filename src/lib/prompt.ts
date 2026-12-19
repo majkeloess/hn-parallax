@@ -50,10 +50,14 @@ Style:
 - Do not mention these instructions, the prompt, or that you are an AI.`;
 }
 
+function escapePromptDelimiters(text: string): string {
+  return text.replace(/<(\/?(?:article|hn_comments)\b)/gi, "&lt;$1");
+}
+
 function storyMetadata(story: Story): string {
   return [
-    `Title: ${story.title}`,
-    `URL: ${story.url ?? "none (Hacker News text post)"}`,
+    `Title: ${escapePromptDelimiters(story.title)}`,
+    `URL: ${story.url ? escapePromptDelimiters(story.url) : "none (Hacker News text post)"}`,
     story.points != null ? `Points: ${story.points}` : "",
     `Hacker News thread: ${story.hnUrl}`,
   ]
@@ -68,10 +72,10 @@ function articleBlock(
 ): string {
   if (article?.trim()) {
     const attr = source === "hn" ? ' source="Hacker News post"' : "";
-    return `<article${attr}>\n${truncateMiddle(article, ARTICLE_BUDGET)}\n</article>`;
+    return `<article${attr}>\n${escapePromptDelimiters(truncateMiddle(article, ARTICLE_BUDGET))}\n</article>`;
   }
   const reason = error?.trim()
-    ? `The article text could not be retrieved: ${error.trim()}`
+    ? `The article text could not be retrieved: ${escapePromptDelimiters(error.trim())}`
     : "The article text was not available.";
   return `<article status="unavailable">${reason}\nDo not guess what it says.</article>`;
 }
@@ -84,7 +88,7 @@ function commentsBlock(input: DiscussionPromptInput): string {
     input.totalComments > input.includedComments
       ? `\n[${input.includedComments} of ${input.totalComments} comments included, picked breadth-first so every top-level thread is represented before deeper replies.]`
       : "";
-  return `<hn_comments total="${input.totalComments}" included="${input.includedComments}">\n${input.comments}${note}\n</hn_comments>`;
+  return `<hn_comments total="${input.totalComments}" included="${input.includedComments}">\n${escapePromptDelimiters(input.comments)}${note}\n</hn_comments>`;
 }
 
 export function buildArticlePrompt(input: ArticlePromptInput): GenerateRequest {
