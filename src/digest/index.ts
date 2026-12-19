@@ -1,4 +1,4 @@
-import { digestCacheKey, readDigest, writeDigest, type CachedDigest } from "../lib/cache";
+import { digestCacheKey, isDigestCacheKeyForStory, readDigest, writeDigest, type CachedDigest } from "../lib/cache";
 import { errorMessage, isAbortError } from "../lib/errors";
 import { LANGUAGES } from "../lib/languages";
 import { renderMarkdown } from "../lib/markdown";
@@ -6,6 +6,7 @@ import type { GenerateRequest } from "../lib/protocol";
 import { MAX_ATTEMPTS } from "../lib/retry";
 import { getSettings, safeConfig } from "../lib/settings";
 import { fetchStory, type StoryThread } from "../lib/story";
+import { relativeTime } from "../lib/time";
 import type { SafeConfig } from "../lib/types";
 import {
   articleRequestFor,
@@ -85,6 +86,7 @@ class DigestPage {
 
   private config: SafeConfig | null = null;
   private language = "English";
+  private pendingCacheKey: string | null = null;
   private thread: StoryThread | null = null;
   private articleMaterial: ArticleMaterial | null = null;
   private loadingStory = true;
@@ -93,8 +95,12 @@ class DigestPage {
   private fetchController: AbortController | null = null;
 
   constructor() {
-    const id = new URLSearchParams(location.search).get("id") ?? "";
+    const params = new URLSearchParams(location.search);
+    const id = params.get("id") ?? "";
     this.storyId = /^\d+$/.test(id) ? id : "";
+    const cached = params.get("cached") ?? "";
+    this.pendingCacheKey =
+      this.storyId && isDigestCacheKeyForStory(cached, this.storyId) ? cached : null;
 
     for (const lang of LANGUAGES) {
       const option = document.createElement("option");
@@ -182,25 +188,37 @@ class DigestPage {
     this.hideMessage();
     this.cacheNote.textContent = "";
 
+    const explicitKey = this.pendingCacheKey;
+    this.pendingCacheKey = null;
     const config = this.config;
-    if (!config?.configured) {
-      this.digestEl.hidden = true;
-      this.showSetup();
-      this.syncGlobalControls();
-      return;
-    }
+    const cacheKey =
+      explicitKey ?? (config?.configured ? digestCacheKey(this.storyId, config, this.language) : null);
 
     let cached: CachedDigest | null = null;
-    try {
-      cached = await readDigest(digestCacheKey(this.storyId, config, this.language));
-    } catch {
-      cached = null;
+    if (cacheKey) {
+      try {
+        cached = await readDigest(cacheKey);
+      } catch {
+        cached = null;
+      }
     }
     if (token !== this.contextToken) return;
 
     if (cached) {
+      if (cached.language && cached.language !== this.language) {
+        this.language = cached.language;
+        this.setLanguageValue(cached.language);
+      }
+      this.renderModelNote(cached);
       this.renderCachedDigest(cached);
       this.cacheNote.textContent = `cached ${relativeTime(cached.createdAt)}`;
+      this.syncGlobalControls();
+      return;
+    }
+
+    if (!config?.configured) {
+      this.digestEl.hidden = true;
+      this.showSetup();
       this.syncGlobalControls();
       return;
     }
@@ -419,6 +437,8 @@ class DigestPage {
         provider: config.provider,
         model: config.model,
         language,
+        storyId: this.storyId,
+        title: this.thread?.story.title,
       });
       if (token === this.contextToken && !this.isBusy()) {
         this.cacheNote.textContent = "saved just now";
@@ -523,10 +543,10 @@ class DigestPage {
     this.languageSelect.disabled = !this.storyId || this.loadingStory;
   }
 
-  private renderModelNote(): void {
-    const config = this.config;
-    this.modelNote.textContent =
-      config?.configured ? `${config.provider} / ${config.model}` : "";
+  private renderModelNote(cached?: Pick<CachedDigest, "provider" | "model">): void {
+    const provider = cached?.provider || (this.config?.configured ? this.config.provider : "");
+    const model = cached?.model || (this.config?.configured ? this.config.model : "");
+    this.modelNote.textContent = provider && model ? `${provider} / ${model}` : model;
   }
 
   private renderLoadingHeader(): void {
@@ -768,16 +788,6 @@ function externalLink(href: string, text: string): HTMLAnchorElement {
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   return link;
-}
-
-function relativeTime(timestamp: number): string {
-  const diff = Math.max(0, Date.now() - timestamp);
-  const minutes = Math.floor(diff / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
 }
 
 void new DigestPage().init();

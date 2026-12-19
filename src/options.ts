@@ -1,4 +1,4 @@
-import { clearDigests, countDigests } from "./lib/cache";
+import { clearDigests, listDigests, removeDigest } from "./lib/cache";
 import { errorMessage } from "./lib/errors";
 import { LANGUAGES } from "./lib/languages";
 import { sendRuntimeMessage } from "./lib/protocol";
@@ -10,6 +10,7 @@ import {
   mergeSettings,
   saveSettings,
 } from "./lib/settings";
+import { relativeTime } from "./lib/time";
 import type { ProviderId, Settings } from "./lib/types";
 
 const PROVIDER_HINTS: Record<ProviderId, string> = {
@@ -41,6 +42,7 @@ const languageEl = byId<HTMLSelectElement>("language");
 const saveStatus = byId<HTMLSpanElement>("save-status");
 const clearCacheBtn = byId<HTMLButtonElement>("clear-cache");
 const cacheStatus = byId<HTMLSpanElement>("cache-status");
+const cacheList = byId<HTMLUListElement>("cache-list");
 
 let saveTimer: number | null = null;
 
@@ -115,12 +117,58 @@ function validateForListing(settings: Settings): string | null {
   return settings.apiKey.trim() ? null : "Add an API key before loading models.";
 }
 
-async function refreshCacheCount(): Promise<void> {
+async function refreshCacheList(): Promise<void> {
   try {
-    const count = await countDigests();
-    cacheStatus.textContent = count > 0 ? `${count} ${count === 1 ? "digest" : "digests"} stored locally.` : "No cached digests.";
+    const entries = await listDigests();
+    cacheStatus.textContent =
+      entries.length > 0
+        ? `${entries.length} ${entries.length === 1 ? "digest" : "digests"} stored locally.`
+        : "No cached digests.";
+    cacheStatus.classList.remove("error");
+    cacheList.replaceChildren();
+    cacheList.hidden = entries.length === 0;
+
+    for (const entry of entries) {
+      const item = document.createElement("li");
+      item.className = "cache-item";
+
+      const title = document.createElement("a");
+      const linkParams = new URLSearchParams({ id: entry.storyId, cached: entry.key });
+      title.href = chrome.runtime.getURL(`digest.html?${linkParams.toString()}`);
+      title.target = "_blank";
+      title.rel = "noopener";
+      title.textContent = entry.title ?? `Story ${entry.storyId}`;
+
+      const meta = document.createElement("div");
+      meta.className = "cache-meta";
+      const details = [`cached ${relativeTime(entry.createdAt)}`];
+      if (entry.language) details.push(entry.language);
+      if (entry.model) details.push(entry.provider ? `${entry.provider} / ${entry.model}` : entry.model);
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "link-btn";
+      removeBtn.textContent = "remove";
+      removeBtn.addEventListener("click", async () => {
+        removeBtn.disabled = true;
+        try {
+          await removeDigest(entry.key);
+          await refreshCacheList();
+        } catch (error) {
+          cacheStatus.textContent = errorMessage(error);
+          cacheStatus.classList.add("error");
+          removeBtn.disabled = false;
+        }
+      });
+
+      meta.append(`${details.join(" | ")} | `, removeBtn);
+      item.append(title, meta);
+      cacheList.append(item);
+    }
   } catch {
     cacheStatus.textContent = "";
+    cacheList.replaceChildren();
+    cacheList.hidden = true;
   }
 }
 
@@ -159,7 +207,7 @@ async function init(): Promise<void> {
   }
 
   applyProviderUi();
-  await refreshCacheCount();
+  await refreshCacheList();
 }
 
 providerEl.addEventListener("change", applyProviderUi);
@@ -227,17 +275,21 @@ clearCacheBtn.addEventListener("click", async () => {
   if (!window.confirm("Delete all cached digests?")) return;
   clearCacheBtn.disabled = true;
   try {
-    const removed = await clearDigests();
-    cacheStatus.textContent =
-      removed > 0
-        ? `Removed ${removed} cached ${removed === 1 ? "digest" : "digests"}.`
-        : "No cached digests to remove.";
+    await clearDigests();
+    await refreshCacheList();
     cacheStatus.classList.remove("error");
   } catch (error) {
     cacheStatus.textContent = errorMessage(error);
     cacheStatus.classList.add("error");
   } finally {
     clearCacheBtn.disabled = false;
+  }
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (Object.keys(changes).some((key) => key.startsWith("digest:"))) {
+    void refreshCacheList();
   }
 });
 

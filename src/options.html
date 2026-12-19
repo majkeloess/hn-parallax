@@ -107,15 +107,16 @@
           </div>
         </form>
 
-        <section class="cache-section">
+        <section class="cache-section" aria-labelledby="cache-label">
           <div class="row">
-            <span class="label">cache:</span>
+            <span class="label" id="cache-label">cache:</span>
             <div class="control">
               <div class="actions">
                 <button type="button" id="clear-cache" class="hn-btn">clear cached digests</button>
                 <span id="cache-status" class="status" role="status" aria-live="polite"></span>
               </div>
-              <p class="hint">Digests are cached locally for 14 days.</p>
+              <p class="hint">Digests are cached locally for 14 days. Click a title to reopen its digest.</p>
+              <ul id="cache-list" class="cache-list" hidden></ul>
             </div>
           </div>
         </section>

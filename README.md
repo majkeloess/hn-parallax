@@ -10,7 +10,7 @@ On Hacker News, a `| generate` link appears after the comment count on story row
    - **What the article is about**: explains the article from its text alone.
    - **What Hacker News thinks**: synthesizes the comment thread using the article text as context.
 4. Streams each section independently, with per-section `retry` and `stop` controls.
-5. Caches completed results locally for 14 days per story, provider, model, and language.
+5. Caches completed results locally for 14 days per story, provider, model, and language, and lists them in settings so they can be reopened.
 
 If an article cannot be fetched (for example HTTP 403, a paywall, or a PDF), the article call is skipped and its section shows the reason with `retry` and `Open article` links. The discussion synthesis still runs without inventing article contents.
 

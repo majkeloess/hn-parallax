@@ -8,7 +8,7 @@ Layout:
 - `src/content/index.ts`: content script on `https://news.ycombinator.com/*`. Appends ` | generate` after comment links in `td.subtext` and opens `digest.html?id=<story>`.
 - `src/digest/`: extension page. `index.ts` auto-starts generation when uncached and manages independent per-section streams, retries, and caching; `generate.ts` loads the article and builds prompts; `stream.ts` streams one section over a port.
 - `src/options.*`: HN-styled settings page; calls background for `list-models`.
-- `src/lib/`: shared pure logic (`story.ts`, `article.ts`, `fetch-article.ts`, `providers.ts`, `retry.ts`, `prompt.ts`, `comments.ts`, `sse.ts`, `cache.ts`, `settings.ts`, `protocol.ts`), tested in `tests/`.
+- `src/lib/`: shared pure logic (`story.ts`, `article.ts`, `fetch-article.ts`, `providers.ts`, `retry.ts`, `prompt.ts`, `comments.ts`, `sse.ts`, `cache.ts`, `settings.ts`, `protocol.ts`, `time.ts`), tested in `tests/`.
 - `src/digest.html`, `src/digest.css`, `src/options.html`, `src/options.css`: Hacker News design system (`#f6f6ef` `#hnmain`, `#ff6600` top bar and footer rule, Verdana).
 - `PRIVACY.md`, `docs/chrome-web-store.md`, `store/`: Chrome Web Store policy, listing copy, and listing assets.
 
