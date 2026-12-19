@@ -1,9 +1,16 @@
+import { abortError } from "../lib/errors";
 import type { GenerateRequest, PortClientMessage, PortServerMessage } from "../lib/protocol";
 
+export interface StreamHandlers {
+  onDelta: (text: string) => void;
+  onRetry: (attempt: number, delayMs: number) => void;
+}
+
+/** Streams one generation through the background worker, which holds the API key. */
 export function streamOverPort(
   request: GenerateRequest,
   signal: AbortSignal,
-  onDelta: (text: string) => void,
+  handlers: StreamHandlers,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -11,94 +18,45 @@ export function streamOverPort(
       return;
     }
 
-    let port: chrome.runtime.Port;
-    try {
-      port = chrome.runtime.connect({ name: "generate" });
-    } catch (error) {
-      reject(
-        error instanceof Error ? error : new Error("Could not connect to the extension background."),
-      );
-      return;
-    }
-
+    const port = chrome.runtime.connect({ name: "generate" });
     let settled = false;
 
-    function cleanup(): void {
-      signal.removeEventListener("abort", handleAbort);
-    }
-
-    function fail(error: Error): void {
+    const settle = (error?: Error): void => {
       if (settled) return;
       settled = true;
-      cleanup();
-      reject(error);
-    }
+      signal.removeEventListener("abort", onAbort);
+      port.disconnect();
+      if (error) reject(error);
+      else resolve();
+    };
 
-    function succeed(): void {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve();
+    function onAbort(): void {
+      settle(abortError());
     }
-
-    function handleAbort(): void {
-      fail(abortError());
-      try {
-        port.postMessage({ type: "abort" } satisfies PortClientMessage);
-      } catch {
-        // The port is already closed.
-      }
-      try {
-        port.disconnect();
-      } catch {
-        // The port is already disconnected.
-      }
-    }
-
-    signal.addEventListener("abort", handleAbort, { once: true });
+    signal.addEventListener("abort", onAbort, { once: true });
 
     port.onMessage.addListener((message: PortServerMessage) => {
-      if (settled || !message) return;
-      if (message.type === "delta" && typeof message.text === "string") {
-        if (message.text) onDelta(message.text);
-      } else if (message.type === "done") {
-        succeed();
-        try {
-          port.disconnect();
-        } catch {
-          // Already disconnected.
-        }
-      } else if (message.type === "error") {
-        fail(new Error(message.message || "Generation failed."));
-        try {
-          port.disconnect();
-        } catch {
-          // Already disconnected.
-        }
+      if (settled) return;
+      switch (message?.type) {
+        case "delta":
+          if (message.text) handlers.onDelta(message.text);
+          break;
+        case "retrying":
+          handlers.onRetry(message.attempt, message.delayMs);
+          break;
+        case "done":
+          settle();
+          break;
+        case "error":
+          settle(new Error(message.message || "Generation failed."));
+          break;
       }
     });
 
     port.onDisconnect.addListener(() => {
-      const lastError = chrome.runtime.lastError;
-      fail(
-        new Error(
-          lastError?.message
-            ? `The background worker disconnected: ${lastError.message}`
-            : "The background worker disconnected before finishing.",
-        ),
-      );
+      settle(new Error("The extension background stopped before finishing. Reload the page and retry."));
     });
 
-    try {
-      port.postMessage({ type: "start", request } satisfies PortClientMessage);
-    } catch (error) {
-      fail(error instanceof Error ? error : new Error("Could not start generation."));
-    }
+    port.postMessage({ type: "start", request } satisfies PortClientMessage);
   });
-}
-
-function abortError(): Error {
-  const error = new Error("Stopped.");
-  error.name = "AbortError";
-  return error;
 }

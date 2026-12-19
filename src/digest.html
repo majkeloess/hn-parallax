@@ -8,100 +8,80 @@
     <link rel="stylesheet" href="digest.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="topbar-inner">
-        <a
-          class="brand"
-          href="https://news.ycombinator.com/"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="icons/icon32.png" width="22" height="22" alt="" />
-          <span>HN Parallax</span>
+    <div id="hnmain">
+      <header class="hnbar">
+        <a class="brand" href="https://news.ycombinator.com/" target="_blank" rel="noopener noreferrer">
+          <img src="icons/icon32.png" alt="" width="18" height="18" />
+          <span class="hnname">HN Parallax</span>
         </a>
-        <nav class="topnav" aria-label="Links">
-          <a
-            id="hn-link"
-            href="https://news.ycombinator.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            >Hacker News</a
-          >
-          <button id="settings" class="topbar-btn" type="button">Settings</button>
+        <nav class="hnnav" aria-label="Primary">
+          <a id="hn-link" href="https://news.ycombinator.com/" target="_blank" rel="noopener noreferrer">thread</a>
+          <span class="sep">|</span>
+          <a href="https://news.ycombinator.com/" target="_blank" rel="noopener noreferrer">hacker news</a>
+          <span class="sep">|</span>
+          <button id="settings" class="nav-btn" type="button">settings</button>
         </nav>
-      </div>
-    </header>
-
-    <main class="page">
-      <header class="story-head">
-        <h1 class="story-title">
-          <a id="story-title" href="https://news.ycombinator.com/" target="_blank" rel="noopener noreferrer"
-            >Loading story…</a
-          >
-        </h1>
-        <div id="story-meta" class="story-meta"></div>
+        <span id="model-note" class="bar-right"></span>
       </header>
 
-      <section class="controls" aria-label="Generate">
-        <label class="lang-field" for="language">
-          <span class="lang-label">Language</span>
-          <input
-            id="language"
-            type="text"
-            list="language-options"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="English"
-          />
-        </label>
-        <div class="control-actions">
-          <button id="generate" class="btn primary" type="button" disabled>Generate</button>
-          <button id="stop" class="btn" type="button" hidden>Stop</button>
-        </div>
-      </section>
-      <datalist id="language-options"></datalist>
+      <main class="hnbody">
+        <section class="item-head" aria-label="Story">
+          <div class="titleline">
+            <span class="votearrow" aria-hidden="true">&#9650;</span>
+            <a id="story-title" class="storylink" href="https://news.ycombinator.com/" target="_blank" rel="noopener noreferrer">Loading story...</a>
+            <span id="story-domain" class="sitebit" hidden></span>
+          </div>
 
-      <p id="status" class="status" role="status" aria-live="polite"></p>
+          <div class="subtext">
+            <span id="story-meta">Fetching story from Hacker News...</span>
+            <span class="sep">|</span>
+            <label class="lang-inline" for="language">
+              <span>lang:</span>
+              <select id="language" aria-label="Output language"></select>
+            </label>
+            <span class="sep">|</span>
+            <button id="regenerate" class="link-btn" type="button" disabled>regenerate</button>
+            <button id="stop" class="link-btn" type="button" hidden>stop</button>
+          </div>
+        </section>
 
-      <section class="content" aria-label="Parallax">
-        <div id="empty" class="empty"></div>
+        <div id="status" class="page-status" role="status" aria-live="polite" hidden></div>
+        <div id="message" class="page-message" hidden></div>
 
         <div id="digest" class="digest" hidden>
           <section class="digest-section" aria-labelledby="article-heading">
             <header class="section-head">
               <h2 id="article-heading">What the article is about</h2>
-              <span id="article-state" class="section-state" aria-live="polite"></span>
+              <span class="section-meta">
+                <span id="article-state" aria-live="polite"></span>
+                <button id="article-retry" class="link-btn" type="button" hidden>retry</button>
+                <button id="article-stop" class="link-btn" type="button" hidden>stop</button>
+              </span>
             </header>
-            <div id="article-loading" class="section-loading" hidden>
-              <div class="placeholder" aria-hidden="true">
-                <span></span><span></span><span></span>
-              </div>
-            </div>
             <div id="article-output" class="markdown section-body" hidden></div>
-            <div id="article-notice" class="notice" hidden></div>
+            <div id="article-notice" class="section-notice" hidden></div>
           </section>
 
           <section class="digest-section" aria-labelledby="discussion-heading">
             <header class="section-head">
               <h2 id="discussion-heading">What Hacker News thinks</h2>
-              <span id="discussion-state" class="section-state" aria-live="polite"></span>
+              <span class="section-meta">
+                <span id="discussion-state" aria-live="polite"></span>
+                <button id="discussion-retry" class="link-btn" type="button" hidden>retry</button>
+                <button id="discussion-stop" class="link-btn" type="button" hidden>stop</button>
+              </span>
             </header>
-            <div id="discussion-loading" class="section-loading" hidden>
-              <div class="placeholder" aria-hidden="true">
-                <span></span><span></span><span></span>
-              </div>
-            </div>
             <div id="discussion-output" class="markdown section-body" hidden></div>
-            <div id="discussion-notice" class="notice" hidden></div>
+            <div id="discussion-notice" class="section-notice" hidden></div>
           </section>
         </div>
-      </section>
+      </main>
 
-      <footer class="foot">
-        <span id="cache-note" class="cache-note"></span>
-        <span>Explanations are generated by your chosen AI provider. Verify anything important.</span>
+      <footer class="hnfoot">
+        <span id="cache-note"></span>
+        <span>Generated by your configured AI provider. Verify anything important.</span>
       </footer>
-    </main>
+    </div>
 
     <script src="digest.js"></script>
   </body>

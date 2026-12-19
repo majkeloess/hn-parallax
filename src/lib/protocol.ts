@@ -15,10 +15,11 @@ export interface GenerateRequest {
   user: string;
 }
 
-export type PortClientMessage = { type: "start"; request: GenerateRequest } | { type: "abort" };
+export type PortClientMessage = { type: "start"; request: GenerateRequest };
 
 export type PortServerMessage =
   | { type: "delta"; text: string }
+  | { type: "retrying"; attempt: number; delayMs: number; reason: string }
   | { type: "done" }
   | { type: "error"; message: string };
 

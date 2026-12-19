@@ -9,7 +9,15 @@ export interface ExtractedArticle {
 const MIN_READABLE = 500;
 const MAX_TEXT = 250_000;
 
-export function extractArticle(html: string, finalUrl: string): ExtractedArticle {
+export function extractArticle(
+  html: string,
+  finalUrl: string,
+  contentType = "",
+): ExtractedArticle {
+  if (contentType.toLowerCase().startsWith("text/plain")) {
+    return { text: normalize(html).slice(0, MAX_TEXT), title: null, byline: null };
+  }
+
   let title: string | null = null;
   let byline: string | null = null;
   let text = "";

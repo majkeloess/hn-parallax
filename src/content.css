@@ -1,10 +1,3 @@
 .hn-parallax-generate {
-  color: #ff6600 !important;
-  font-weight: 600;
-  text-decoration: none;
   white-space: nowrap;
-}
-
-.hn-parallax-generate:hover {
-  text-decoration: underline;
 }

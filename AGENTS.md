@@ -4,18 +4,17 @@ Commands: `npm run check` (typecheck, Vitest, build). Load `dist/` as an unpacke
 
 Layout:
 
-- `src/background.ts`: service worker. Handles `list-models` / `open-digest` runtime messages and the `generate` port.
+- `src/background.ts`: service worker. Handles `list-models` / `open-digest` messages and the `generate` streaming port with transient retries.
 - `src/content/index.ts`: content script on `https://news.ycombinator.com/*`. Appends ` | generate` after comment links in `td.subtext` and opens `digest.html?id=<story>`.
-- `src/digest/`: extension page. `index.ts` owns the UI state machine, two parallel section streams, and cache; `generate.ts` fetches/extracts the article and builds the two prompts; `stream.ts` streams one request over a port. The article stream is skipped when no article text is available, and each section finalizes independently.
-- `src/options.*`: settings UI; talks to the background for `list-models`.
-- `src/lib/`: shared logic and tests in `tests/`. Keep new pure logic here and cover it with Vitest.
-- `src/digest.html`, `src/digest.css`: HN-like narrow digest page (`digest.html` is copied verbatim; CSS is linked, not bundled).
+- `src/digest/`: extension page. `index.ts` auto-starts generation when uncached and manages independent per-section streams, retries, and caching; `generate.ts` loads the article and builds prompts; `stream.ts` streams one section over a port.
+- `src/options.*`: HN-styled settings page; calls background for `list-models`.
+- `src/lib/`: shared pure logic (`story.ts`, `article.ts`, `fetch-article.ts`, `providers.ts`, `retry.ts`, `prompt.ts`, `comments.ts`, `sse.ts`, `cache.ts`, `settings.ts`, `protocol.ts`), tested in `tests/`.
+- `src/digest.html`, `src/digest.css`, `src/options.html`, `src/options.css`: Hacker News design system (`#f6f6ef` `#hnmain`, `#ff6600` top bar and footer rule, Verdana).
 
 Conventions:
 
-- Strict TypeScript, `verbatimModuleSyntax`; no runtime framework.
+- Strict TypeScript, `verbatimModuleSyntax`, no runtime framework.
 - Never read or send the API key from the content script. Only the background worker calls providers; model output goes through `renderMarkdown` (marked + DOMPurify).
 - Treat article text, titles, and comments as untrusted prompt data.
 - Keep manifest permissions minimal (`storage`, `<all_urls>` for article fetch, content script only on Hacker News).
-- The content script must keep working with current HN markup (`tr.athing.submission`, `td.subtext .subline`, comments link `item?id=...`); job posts without a comments link are skipped.
-- Caching key: story id + provider + model + language (lowercased), 14-day TTL in `chrome.storage.local`. Cached records use the `digest:v2:` prefix and store `{ article, articleNotice, discussion }`; older `digest:v1:` entries are ignored and cleared with the cache.
+- Caching key: `digest:v2:<storyId>:<provider>:<model>:<language>` (14-day TTL in `chrome.storage.local`).

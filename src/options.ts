@@ -37,8 +37,7 @@ const modelEl = byId<HTMLInputElement>("model");
 const modelOptions = byId<HTMLDataListElement>("model-options");
 const modelHint = byId<HTMLParagraphElement>("model-hint");
 const loadModelsBtn = byId<HTMLButtonElement>("load-models");
-const languageEl = byId<HTMLInputElement>("language");
-const languageOptions = byId<HTMLDataListElement>("language-options");
+const languageEl = byId<HTMLSelectElement>("language");
 const saveStatus = byId<HTMLSpanElement>("save-status");
 const clearCacheBtn = byId<HTMLButtonElement>("clear-cache");
 const cacheStatus = byId<HTMLSpanElement>("cache-status");
@@ -125,8 +124,28 @@ async function refreshCacheCount(): Promise<void> {
   }
 }
 
+function fillSelect(select: HTMLSelectElement, values: readonly string[]): void {
+  select.replaceChildren();
+  for (const value of values) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = value;
+    select.append(option);
+  }
+}
+
+function setSelectValue(select: HTMLSelectElement, value: string): void {
+  if (![...select.options].some((o) => o.value === value)) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = value;
+    select.prepend(option);
+  }
+  select.value = value;
+}
+
 async function init(): Promise<void> {
-  fillDatalist(languageOptions, LANGUAGES);
+  fillSelect(languageEl, LANGUAGES);
 
   try {
     const settings = await getSettings();
@@ -134,7 +153,7 @@ async function init(): Promise<void> {
     baseUrlEl.value = settings.baseUrl;
     apiKeyEl.value = settings.apiKey;
     modelEl.value = settings.model;
-    languageEl.value = settings.language;
+    setSelectValue(languageEl, settings.language);
   } catch (error) {
     showSave(errorMessage(error), true);
   }
@@ -196,7 +215,7 @@ form.addEventListener("submit", async (event) => {
     baseUrlEl.value = settings.baseUrl;
     apiKeyEl.value = settings.apiKey;
     modelEl.value = settings.model;
-    languageEl.value = settings.language;
+    setSelectValue(languageEl, settings.language);
     applyProviderUi();
     showSave("Saved.", false);
   } catch (error) {

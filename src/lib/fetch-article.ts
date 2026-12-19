@@ -1,7 +1,8 @@
 import type { ArticlePayload } from "./types";
 
 const MAX_BYTES = 4_000_000;
-const TIMEOUT_MS = 25_000;
+const TIMEOUT_MS = 20_000;
+const RETRY_DELAY_MS = 1_200;
 
 export async function fetchArticleHtml(rawUrl: string, signal?: AbortSignal): Promise<ArticlePayload> {
   let url: URL;
@@ -17,54 +18,94 @@ export async function fetchArticleHtml(rawUrl: string, signal?: AbortSignal): Pr
     throw new Error("This is a Hacker News discussion, not an external article.");
   }
 
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) await wait(RETRY_DELAY_MS, signal);
+    try {
+      return await fetchOnce(url, signal);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      lastError = error;
+      if (!(error instanceof TransientFetchError)) throw error;
+    }
+  }
+  throw lastError;
+}
+
+class TransientFetchError extends Error {}
+
+async function fetchOnce(url: URL, signal?: AbortSignal): Promise<ArticlePayload> {
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
+  let response: Response;
   try {
-    const response = await fetch(url.href, {
+    response = await fetch(url.href, {
       redirect: "follow",
       credentials: "omit",
       signal: combined,
       headers: {
         accept: "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5",
-        "accept-language": "en;q=0.9,*;q=0.5",
       },
     });
-
-    if (!response.ok) {
-      throw new Error(`The article site returned HTTP ${response.status}.`);
-    }
-
-    const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
-    if (contentType.includes("application/pdf")) {
-      throw new Error("The article is a PDF, which HN Parallax cannot read yet.");
-    }
-    if (
-      contentType &&
-      !/text\/html|application\/xhtml\+xml|text\/plain|application\/xml|text\/xml/.test(contentType)
-    ) {
-      const label = contentType.split(";")[0] ?? contentType;
-      throw new Error(`The article is not an HTML page (${label}).`);
-    }
-
-    const declaredLength = Number(response.headers.get("content-length") ?? "0");
-    if (Number.isFinite(declaredLength) && declaredLength > MAX_BYTES) {
-      throw new Error("The article page is too large to analyze.");
-    }
-
-    const html = await readCapped(response, MAX_BYTES);
-    if (!html.trim()) throw new Error("The article page was empty.");
-
-    return { html, finalUrl: response.url || url.href, contentType };
   } catch (error) {
     if (signal?.aborted) throw error;
     if (timeout.aborted) throw new Error("The article took too long to load.");
-    throw error;
+    throw new TransientFetchError("Could not fetch the article page (network error or blocked).");
   }
+
+  if (!response.ok) {
+    const message = `The article site returned HTTP ${response.status}.`;
+    if (response.status === 408 || response.status === 429 || response.status >= 500) {
+      throw new TransientFetchError(message);
+    }
+    throw new Error(message);
+  }
+
+  const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+  if (contentType.includes("application/pdf")) {
+    throw new Error("The article is a PDF, which cannot be read.");
+  }
+  if (
+    contentType &&
+    !/text\/html|application\/xhtml\+xml|text\/plain|application\/xml|text\/xml/.test(contentType)
+  ) {
+    const label = contentType.split(";")[0] ?? contentType;
+    throw new Error(`The article is not an HTML page (${label}).`);
+  }
+
+  const declaredLength = Number(response.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_BYTES) {
+    throw new Error("The article page is too large to read.");
+  }
+
+  const html = await readCapped(response, MAX_BYTES);
+  if (!html.trim()) throw new Error("The article page was empty.");
+
+  return { html, finalUrl: response.url || url.href, contentType };
 }
 
 function isHackerNewsItem(url: URL): boolean {
   return /(^|\.)news\.ycombinator\.com$/i.test(url.hostname) && url.pathname === "/item";
+}
+
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    function done(): void {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }
+    function onAbort(): void {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    }
+  });
 }
 
 async function readCapped(response: Response, maxBytes: number): Promise<string> {

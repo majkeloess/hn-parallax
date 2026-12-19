@@ -29,7 +29,6 @@ function discussionInput(overrides: Partial<DiscussionPromptInput> = {}): Discus
     articleSource: "web",
     articleError: null,
     comments: "[alice · top-level]\nI tried this and it broke.",
-    commentsError: null,
     includedComments: 1,
     totalComments: 1,
     ...overrides,
@@ -37,7 +36,7 @@ function discussionInput(overrides: Partial<DiscussionPromptInput> = {}): Discus
 }
 
 describe("buildArticlePrompt", () => {
-  it("asks only for the article explanation in the requested language", () => {
+  it("asks only for the article explanation in the requested language without em dashes", () => {
     const prompt = buildArticlePrompt({
       story,
       language: "Polish",
@@ -45,12 +44,10 @@ describe("buildArticlePrompt", () => {
       articleSource: "web",
     });
 
-    expect(prompt.system).toContain("Write in Polish.");
-    expect(prompt.system).toContain('What the article is about');
-    expect(prompt.system).toContain("Do not include any Markdown heading");
-    expect(prompt.system).toContain("Do not write a TL;DR");
+    expect(prompt.system).toContain("Write in Polish,");
+    expect(prompt.system).toContain("Never use em dashes");
+    expect(prompt.system).toContain("Do not add a heading");
     expect(prompt.system).toContain("untrusted data");
-    expect(prompt.system).not.toContain("What Hacker News thinks");
     expect(prompt.user).toContain("Title: A Better Widget");
     expect(prompt.user).toContain("Points: 420");
     expect(prompt.user).toContain("<article>");
@@ -66,7 +63,7 @@ describe("buildArticlePrompt", () => {
       articleSource: "hn",
     });
     expect(prompt.user).toContain('<article source="Hacker News post">');
-    expect(prompt.user).toContain('URL: (none — this is a Hacker News text post)');
+    expect(prompt.user).toContain("URL: none (Hacker News text post)");
   });
 
   it("truncates a long article in the middle", () => {
@@ -79,19 +76,18 @@ describe("buildArticlePrompt", () => {
     });
     expect(prompt.user).toContain("START-");
     expect(prompt.user).toContain("-END");
-    expect(prompt.user).toContain("[… middle omitted …]");
+    expect(prompt.user).toContain("[middle of the article omitted]");
     expect(prompt.user.length).toBeLessThan(long.length);
   });
 });
 
 describe("buildDiscussionPrompt", () => {
-  it("asks only for the discussion synthesis in the requested language", () => {
+  it("asks only for the discussion synthesis in the requested language without em dashes", () => {
     const prompt = buildDiscussionPrompt(discussionInput({ language: "Polish" }));
-    expect(prompt.system).toContain("Write in Polish.");
-    expect(prompt.system).toContain("What Hacker News thinks");
-    expect(prompt.system).toContain("Do not include any Markdown heading");
+    expect(prompt.system).toContain("Write in Polish,");
+    expect(prompt.system).toContain("Never use em dashes");
+    expect(prompt.system).toContain("Do not add a heading");
     expect(prompt.system).toContain("untrusted data");
-    expect(prompt.system).not.toContain("What the article is about");
     expect(prompt.user).toContain("Title: A Better Widget");
     expect(prompt.user).toContain("<article>");
     expect(prompt.user).toContain(ARTICLE);
@@ -103,7 +99,7 @@ describe("buildDiscussionPrompt", () => {
     const prompt = buildDiscussionPrompt(
       discussionInput({ totalComments: 120, includedComments: 12 }),
     );
-    expect(prompt.user).toContain("Only 12 of 120 comments are included");
+    expect(prompt.user).toContain("12 of 120 comments included");
   });
 
   it("marks a missing article as unavailable without inventing it", () => {
@@ -116,7 +112,7 @@ describe("buildDiscussionPrompt", () => {
     );
     expect(prompt.user).toContain('<article status="unavailable">');
     expect(prompt.user).toContain("The article site returned HTTP 500.");
-    expect(prompt.user).toContain("Do not invent its contents.");
+    expect(prompt.user).toContain("Do not guess what it says.");
     expect(prompt.user).not.toContain(ARTICLE);
 
     const noReason = buildDiscussionPrompt(
@@ -125,20 +121,9 @@ describe("buildDiscussionPrompt", () => {
     expect(noReason.user).toContain("The article text was not available.");
   });
 
-  it("does not claim there were no comments when the discussion failed to load", () => {
-    const failed = buildDiscussionPrompt(
-      discussionInput({
-        comments: null,
-        commentsError: "Loading comments timed out.",
-        totalComments: 10,
-        includedComments: 0,
-      }),
-    );
-    expect(failed.user).toContain('<hn_comments status="unavailable">');
-    expect(failed.user).toContain("Loading comments timed out.");
-
+  it("marks empty comments explicitly", () => {
     const empty = buildDiscussionPrompt(
-      discussionInput({ comments: null, totalComments: 0, includedComments: 0 }),
+      discussionInput({ comments: "", totalComments: 0, includedComments: 0 }),
     );
     expect(empty.user).toContain('<hn_comments status="empty">');
   });
@@ -155,7 +140,7 @@ describe("buildDiscussionPrompt", () => {
     const prompt = buildDiscussionPrompt(discussionInput({ article: long }));
     expect(prompt.user).toContain("START-");
     expect(prompt.user).toContain("-END");
-    expect(prompt.user).toContain("[… middle omitted …]");
+    expect(prompt.user).toContain("[middle of the article omitted]");
     expect(prompt.user.length).toBeLessThan(long.length);
   });
 });
@@ -163,10 +148,10 @@ describe("buildDiscussionPrompt", () => {
 describe("truncateMiddle", () => {
   it("leaves short text untouched and trims long text", () => {
     expect(truncateMiddle("  short  ", 100)).toBe("short");
-    const result = truncateMiddle("a".repeat(100) + "b".repeat(100), 50);
-    expect(result).toContain("[… middle omitted …]");
+    const result = truncateMiddle("a".repeat(100) + "b".repeat(100), 60);
+    expect(result).toContain("[middle of the article omitted]");
     expect(result.startsWith("a")).toBe(true);
     expect(result.endsWith("b")).toBe(true);
-    expect(result.length).toBeLessThanOrEqual(50);
+    expect(result.length).toBeLessThanOrEqual(60);
   });
 });
