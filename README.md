@@ -2,7 +2,7 @@
 
 HN Parallax is a Manifest V3 Chrome extension that adds a `generate` link to Hacker News stories. The link opens a digest in your language with two sections: **What the article is about** and **What Hacker News thinks**.
 
-Digests are cached locally for 14 days and listed in settings.
+![HN Parallax digest view](store/screenshots/02-digest.png)
 
 ## Install
 
