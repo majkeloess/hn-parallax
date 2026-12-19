@@ -5,7 +5,7 @@ Everything needed to publish HN Parallax in the Chrome Web Store, except the act
 ## Package facts
 
 - Name: HN Parallax
-- Version source: `package.json` (`npm run build` stamps it into `dist/manifest.json`)
+- Version source: `package.json` (`pnpm run build` stamps it into `dist/manifest.json`)
 - Permissions: `storage`; host permissions for `http://*/*` and `https://*/*`
 - Content script: `https://news.ycombinator.com/*`
 - Remote code: none. All JavaScript is bundled into `dist/`
@@ -17,7 +17,7 @@ Everything needed to publish HN Parallax in the Chrome Web Store, except the act
    `https://github.com/majkeloess/hn-parallax/blob/main/PRIVACY.md`
 3. Generate the upload package:
    ```sh
-   npm run package
+   pnpm run package
    ```
    Output: `release/hn-parallax-<version>.zip` with `manifest.json` at the root and no source maps.
 4. In the developer dashboard choose **New item**, upload the zip, and fill in the listing and privacy tabs below.
@@ -86,31 +86,21 @@ No other data categories apply. Certify all three limited-use statements (no sal
 
 ## Per-release checklist
 
-Run after merging the release change into `main`:
+Run after merging the release changes into `main` and verifying `dist/` manually in `chrome://extensions`:
 
 1. Bump the version in `package.json` only:
    ```sh
-   npm version patch --no-git-tag-version
+   pnpm version patch --no-git-tag-version
    ```
-   Commit it as `chore(release): v<version>` and merge to `main`.
-2. On `main`, build and package:
-   ```sh
-   git checkout main && git pull
-   npm run package
-   ```
-   This runs typecheck, tests, build, and creates `release/hn-parallax-<version>.zip`.
-3. Confirm the zip has `manifest.json` at its root and no `.map` files:
-   ```sh
-   unzip -l release/hn-parallax-<version>.zip
-   ```
-4. Tag the `main` commit and publish a GitHub Release with the zip:
+   Commit it as `chore(release): v<version>` and push to `main`.
+2. Wait for the `Verify` GitHub Actions workflow on `main` to pass, then tag and push:
    ```sh
    git tag v<version>
    git push origin v<version>
-   gh release create v<version> release/hn-parallax-<version>.zip --title "v<version>" --generate-notes
    ```
-5. Upload the same zip in the Chrome Web Store dashboard and click **Submit for review**.
-6. After approval, Chrome updates installed users automatically. Use **defer publish** or a staged rollout if you want to control timing.
+   [`.github/workflows/release.yml`](../.github/workflows/release.yml) verifies the tag matches `package.json`, runs `pnpm run package` (format, lint, typecheck, tests, build, zip with `manifest.json` at root and no `.map` files), and publishes the GitHub Release with `hn-parallax-<version>.zip` attached.
+3. Download `hn-parallax-<version>.zip` from the GitHub Release (or run `pnpm run package` locally), upload it in the Chrome Web Store dashboard, and click **Submit for review**.
+4. After approval, Chrome updates installed users automatically. Use **defer publish** or a staged rollout if you want to control timing.
 
 ## Review notes and risks
 
