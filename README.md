@@ -1,22 +1,12 @@
 # HN Parallax
 
-A Chrome extension (Manifest V3) that explains a Hacker News story from two angles: what the linked article says, and what the Hacker News thread makes of it.
+HN Parallax is a Manifest V3 Chrome extension that adds a `generate` link to Hacker News stories. The link opens a digest in your language with two sections: **What the article is about** and **What Hacker News thinks**.
 
-On Hacker News, a `| generate` link appears after the comment count on story rows and item pages. Clicking it opens a Hacker News-styled page that immediately:
-
-1. Loads story metadata and comments from the Hacker News Algolia API.
-2. Fetches and extracts the linked article (Readability with a DOM/text fallback; Ask HN and self-posts use their HN text).
-3. Runs two parallel model calls with automatic retries for transient provider errors:
-   - **What the article is about**: explains the article from its text alone.
-   - **What Hacker News thinks**: synthesizes the comment thread using the article text as context.
-4. Streams each section independently, with per-section `retry` and `stop` controls.
-5. Caches completed results locally for 14 days per story, provider, model, and language, and lists them in settings so they can be reopened.
-
-If an article cannot be fetched (for example HTTP 403, a paywall, or a PDF), the article call is skipped and its section shows the reason with `retry` and `Open article` links. The discussion synthesis still runs without inventing article contents.
+Digests are cached locally for 14 days and listed in settings.
 
 ## Install
 
-Requires Node.js 20+ and Chrome (or another Chromium browser).
+Requires Node.js 20 or later and a Chromium browser.
 
 ```sh
 npm install
@@ -25,36 +15,41 @@ npm run build
 
 Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `dist/`. Click the extension icon to open settings.
 
-### Providers
+## Configure a provider
 
-- **OpenAI-compatible** (default): OpenAI, OpenRouter, Groq, Together, Ollama, LM Studio, and similar APIs. Include the version path in the base URL (e.g. `https://api.openai.com/v1` or `http://localhost:11434/v1`). Local servers do not need an API key.
-- **Anthropic**: Messages API with streaming.
-- **Google Gemini**: `streamGenerateContent` with SSE.
+Select one provider in settings:
 
-API keys are stored in `chrome.storage.local` and read only by the background service worker.
+- **OpenAI-compatible.** Works with OpenAI, OpenRouter, Groq, Together, Ollama, LM Studio, and other compatible APIs. Include the API version in the base URL, such as `https://api.openai.com/v1` or `http://localhost:11434/v1`. Local servers do not need a key.
+- **Anthropic.** Uses the Anthropic Messages API.
+- **Google Gemini.** Uses the Google Gemini API.
+
+API keys stay in `chrome.storage.local`. The extension sends a key only to the provider endpoint you configure.
 
 ## Development
 
-```sh
-npm run typecheck
-npm test
-npm run build
-npm run watch
-npm run check
-```
+| Command             | What it does                        |
+| ------------------- | ----------------------------------- |
+| `npm run build`     | Builds `dist/`.                     |
+| `npm run watch`     | Rebuilds `dist/` when files change. |
+| `npm run typecheck` | Checks types with `tsc --noEmit`.   |
+| `npm test`          | Runs the Vitest suite.              |
+| `npm run check`     | Runs typecheck, tests, and build.   |
 
 ## Release
 
-`package.json` is the only place to change the version. The build stamps it into `dist/manifest.json`.
+Change the version in `package.json`. The build copies it into `dist/manifest.json`.
 
 ```sh
 npm run package
 ```
 
-This runs typecheck, tests, build, and writes `release/hn-parallax-<version>.zip` with `manifest.json` at the root and no source maps. Upload that zip in the [Chrome Web Store developer dashboard](https://chrome.google.com/webstore/devconsole). See [docs/chrome-web-store.md](docs/chrome-web-store.md) for the store listing copy, privacy tab answers, and the per-release checklist. The privacy policy is [PRIVACY.md](PRIVACY.md).
+`npm run package` runs the checks and writes `release/hn-parallax-<version>.zip`. The zip has `manifest.json` at the root and no source maps. Upload it in the [Chrome Web Store developer dashboard](https://chrome.google.com/webstore/devconsole).
+
+See [docs/chrome-web-store.md](docs/chrome-web-store.md) for the listing copy and release checklist. The privacy policy is [PRIVACY.md](PRIVACY.md).
 
 ## Privacy and permissions
 
-- `storage`: provider settings, language preference, and cached digests.
-- `http://*/*` and `https://*/*`: fetches the linked article you open, calls the Hacker News Algolia API, and calls the AI provider endpoint you configure. On Hacker News, the content script only adds the `generate` link.
-- No telemetry. Not affiliated with Y Combinator or Hacker News.
+- `storage`: Stores provider settings, the language preference, and cached digests.
+- `http://*/*` and `https://*/*`: Fetches the article you open, queries the Hacker News Algolia API, and calls the AI provider endpoint you configure. On Hacker News, the content script only adds the `generate` link.
+
+The extension collects no telemetry. It is not affiliated with Y Combinator or Hacker News.
