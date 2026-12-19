@@ -1,6 +1,8 @@
 node_modules/
 dist/
+release/
 .DS_Store
+*.zip
 *.log
 .env
 .env.*

@@ -43,8 +43,18 @@ npm run watch
 npm run check
 ```
 
+## Release
+
+`package.json` is the only place to change the version. The build stamps it into `dist/manifest.json`.
+
+```sh
+npm run package
+```
+
+This runs typecheck, tests, build, and writes `release/hn-parallax-<version>.zip` with `manifest.json` at the root and no source maps. Upload that zip in the [Chrome Web Store developer dashboard](https://chrome.google.com/webstore/devconsole). See [docs/chrome-web-store.md](docs/chrome-web-store.md) for the store listing copy, privacy tab answers, and the per-release checklist. The privacy policy is [PRIVACY.md](PRIVACY.md).
+
 ## Privacy and permissions
 
 - `storage`: provider settings, language preference, and cached digests.
-- `<all_urls>`: lets the extension fetch the linked article you open. On Hacker News, the content script only adds the `generate` link.
+- `http://*/*` and `https://*/*`: fetches the linked article you open, calls the Hacker News Algolia API, and calls the AI provider endpoint you configure. On Hacker News, the content script only adds the `generate` link.
 - No telemetry. Not affiliated with Y Combinator or Hacker News.

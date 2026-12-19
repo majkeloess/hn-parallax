@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "npm run typecheck && npm run test && npm run build"
+    "check": "npm run typecheck && npm run test && npm run build",
+    "package": "npm run check && node scripts/package.mjs"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
