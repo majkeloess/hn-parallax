@@ -55,7 +55,7 @@ jobs:
         run: pnpm run package
 
       - name: Upload extension zip artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hn-parallax-extension
           path: release/*.zip
