@@ -3,6 +3,7 @@ import {
   ARTICLE_BUDGET,
   buildArticlePrompt,
   buildDiscussionPrompt,
+  buildFollowUpPrompt,
   truncateMiddle,
   type DiscussionPromptInput,
 } from "../src/lib/prompt";
@@ -169,5 +170,44 @@ describe("truncateMiddle", () => {
     expect(result.startsWith("a")).toBe(true);
     expect(result.endsWith("b")).toBe(true);
     expect(result.length).toBeLessThanOrEqual(60);
+  });
+});
+
+describe("buildFollowUpPrompt", () => {
+  it("bundles story metadata, real article URL, digests, and language instructions", () => {
+    const prompt = buildFollowUpPrompt({
+      story,
+      author: "alice",
+      language: "Polish",
+      articleSummary: "Artykuł opisuje nowy widget.",
+      articleNotice: null,
+      discussionSummary: "Komentujący chwalą prostotę.",
+    });
+
+    expect(prompt).toContain("Title: A Better Widget");
+    expect(prompt).toContain("Article URL: https://example.com/widget");
+    expect(prompt).toContain("Hacker News thread: https://news.ycombinator.com/item?id=123");
+    expect(prompt).toContain("420 points, 120 comments, by alice");
+    expect(prompt).toContain("Preferred language: Polish");
+    expect(prompt).toContain("## What the article is about\nArtykuł opisuje nowy widget.");
+    expect(prompt).toContain("## What Hacker News thinks\nKomentujący chwalą prostotę.");
+    expect(prompt).toContain("Answer my follow-up questions in Polish.");
+    expect(prompt).toContain("consult the article URL directly");
+  });
+
+  it("handles text-only HN posts and unavailable article notices", () => {
+    const prompt = buildFollowUpPrompt({
+      story: { ...story, url: null, points: null, commentCount: 0 },
+      author: null,
+      language: "English",
+      articleSummary: null,
+      articleNotice: "The article site returned HTTP 403.",
+      discussionSummary: "Commenters discussed the headline.",
+    });
+
+    expect(prompt).toContain("Article URL: none (Hacker News text post)");
+    expect(prompt).not.toContain("Stats:");
+    expect(prompt).toContain("_The article site returned HTTP 403._");
+    expect(prompt).not.toContain("consult the article URL directly");
   });
 });

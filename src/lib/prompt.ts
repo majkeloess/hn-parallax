@@ -25,6 +25,15 @@ export interface DiscussionPromptInput {
   totalComments: number;
 }
 
+export interface FollowUpPromptInput {
+  story: Story;
+  author: string | null;
+  language: string;
+  articleSummary: string | null;
+  articleNotice: string | null;
+  discussionSummary: string | null;
+}
+
 export function truncateMiddle(text: string, max: number): string {
   const clean = text.trim();
   if (clean.length <= max) return clean;
@@ -129,4 +138,56 @@ Aim for 3 to 5 paragraphs (about 300 to 600 words).
 ${styleRules(language)}`,
     user: `${storyMetadata(input.story)}\n\n${articleBlock(input.article, input.articleSource, input.articleError)}\n\n${commentsBlock(input)}`,
   };
+}
+
+export function buildFollowUpPrompt(input: FollowUpPromptInput): string {
+  const language = input.language.trim() || "English";
+  const stats: string[] = [];
+  if (input.story.points != null) {
+    stats.push(`${input.story.points} ${input.story.points === 1 ? "point" : "points"}`);
+  }
+  if (input.story.commentCount != null && input.story.commentCount > 0) {
+    stats.push(
+      `${input.story.commentCount} ${input.story.commentCount === 1 ? "comment" : "comments"}`,
+    );
+  }
+  if (input.author) stats.push(`by ${input.author}`);
+
+  const metaLines = [
+    `- Title: ${input.story.title}`,
+    `- Article URL: ${input.story.url ?? "none (Hacker News text post)"}`,
+    `- Hacker News thread: ${input.story.hnUrl}`,
+    stats.length > 0 ? `- Stats: ${stats.join(", ")}` : "",
+    `- Preferred language: ${language}`,
+  ].filter(Boolean);
+
+  const sections: string[] = [
+    "I just read a Hacker News story and a digest of the article and discussion. I have follow-up questions.",
+    `## Story context\n${metaLines.join("\n")}`,
+  ];
+
+  const articleBody = input.articleSummary?.trim();
+  const articleNotice = input.articleNotice?.trim();
+  if (articleBody) {
+    sections.push(`## What the article is about\n${articleBody}`);
+  } else if (articleNotice) {
+    sections.push(`## What the article is about\n_${articleNotice}_`);
+  }
+
+  const discussionBody = input.discussionSummary?.trim();
+  if (discussionBody) {
+    sections.push(`## What Hacker News thinks\n${discussionBody}`);
+  }
+
+  const instructions = [
+    `- Answer my follow-up questions in ${language}.`,
+    input.story.url
+      ? "- Use the context above, and consult the article URL directly if you have web access and need details not covered in the summary."
+      : "- Use the context above to answer accurately without inventing facts.",
+    "- Clearly distinguish between what the article says and what Hacker News commenters said.",
+    "- Wait for my question, or answer it directly if I included one below.",
+  ];
+  sections.push(`## Instructions\n${instructions.join("\n")}`);
+
+  return sections.join("\n\n");
 }

@@ -2,6 +2,7 @@ import { digestCacheKey, isDigestCacheKeyForStory, readDigest, writeDigest, type
 import { errorMessage, isAbortError } from "../lib/errors";
 import { LANGUAGES } from "../lib/languages";
 import { renderMarkdown } from "../lib/markdown";
+import { buildFollowUpPrompt } from "../lib/prompt";
 import type { GenerateRequest } from "../lib/protocol";
 import { MAX_ATTEMPTS } from "../lib/retry";
 import { getSettings, safeConfig } from "../lib/settings";
@@ -57,6 +58,8 @@ class DigestPage {
   private readonly languageSelect = byId<HTMLSelectElement>("language");
   private readonly regenerateBtn = byId<HTMLButtonElement>("regenerate");
   private readonly stopBtn = byId<HTMLButtonElement>("stop");
+  private readonly copyPromptSep = byId<HTMLSpanElement>("copy-prompt-sep");
+  private readonly copyPromptBtn = byId<HTMLButtonElement>("copy-prompt");
   private readonly statusEl = byId<HTMLDivElement>("status");
   private readonly messageEl = byId<HTMLDivElement>("message");
   private readonly digestEl = byId<HTMLDivElement>("digest");
@@ -92,6 +95,7 @@ class DigestPage {
   private loadingStory = true;
   private contextToken = 0;
   private renderTimer: number | null = null;
+  private copyTimer: number | null = null;
   private fetchController: AbortController | null = null;
 
   constructor() {
@@ -112,6 +116,7 @@ class DigestPage {
     this.settingsBtn.addEventListener("click", () => void chrome.runtime.openOptionsPage());
     this.regenerateBtn.addEventListener("click", () => void this.generateAll(true));
     this.stopBtn.addEventListener("click", () => this.stopAll());
+    this.copyPromptBtn.addEventListener("click", () => void this.copyFollowUpPrompt());
 
     for (const id of SECTIONS) {
       this.sectionEls[id].retryBtn.addEventListener("click", () => void this.retrySection(id));
@@ -462,9 +467,46 @@ class DigestPage {
 
   private abortEverything(): void {
     this.cancelScheduledRender();
+    this.resetCopyButton();
     this.stopAll();
     for (const id of SECTIONS) {
       this.state[id].runId++;
+    }
+  }
+
+  private hasDigestContent(): boolean {
+    return SECTIONS.some((id) => this.state[id].markdown.trim().length > 0);
+  }
+
+  private resetCopyButton(): void {
+    if (this.copyTimer !== null) {
+      window.clearTimeout(this.copyTimer);
+      this.copyTimer = null;
+    }
+    this.copyPromptBtn.textContent = "copy for llm";
+  }
+
+  private async copyFollowUpPrompt(): Promise<void> {
+    if (!this.thread || !this.hasDigestContent()) return;
+    const prompt = buildFollowUpPrompt({
+      story: this.thread.story,
+      author: this.thread.author,
+      language: this.language,
+      articleSummary: this.state.article.markdown.trim() || null,
+      articleNotice: this.state.article.notice,
+      discussionSummary: this.state.discussion.markdown.trim() || null,
+    });
+
+    try {
+      await navigator.clipboard.writeText(prompt);
+      this.resetCopyButton();
+      this.copyPromptBtn.textContent = "copied!";
+      this.copyTimer = window.setTimeout(() => {
+        this.copyTimer = null;
+        this.copyPromptBtn.textContent = "copy for llm";
+      }, 2000);
+    } catch (error) {
+      this.setStatus(`Could not copy prompt: ${errorMessage(error)}`, true);
     }
   }
 
@@ -537,9 +579,12 @@ class DigestPage {
   private syncGlobalControls(): void {
     const busy = this.isBusy();
     const ready = !this.loadingStory && Boolean(this.thread) && Boolean(this.config?.configured);
+    const canCopy = !this.loadingStory && Boolean(this.thread) && !busy && this.hasDigestContent();
     this.regenerateBtn.hidden = busy;
     this.regenerateBtn.disabled = !ready;
     this.stopBtn.hidden = !busy;
+    this.copyPromptSep.hidden = !canCopy;
+    this.copyPromptBtn.hidden = !canCopy;
     this.languageSelect.disabled = !this.storyId || this.loadingStory;
   }
 

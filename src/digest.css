@@ -28,8 +28,8 @@ a:visited {
 }
 
 #hnmain {
-  width: 85%;
-  max-width: 960px;
+  width: 90%;
+  max-width: 760px;
   min-height: calc(100vh - 16px);
   margin: 8px auto;
   background: #f6f6ef;
@@ -112,7 +112,7 @@ a:visited {
 
 .hnbody {
   flex: 1;
-  padding: 10px 16px 20px;
+  padding: 12px 24px 24px;
 }
 
 .item-head {
@@ -254,12 +254,14 @@ a:visited {
 
 .digest {
   padding-left: 15px;
-  max-width: 740px;
 }
 
 .digest-section {
-  padding: 12px 0 4px;
-  border-top: 1px solid #e2e0d5;
+  padding: 6px 0 4px;
+}
+
+.digest-section + .digest-section {
+  margin-top: 12px;
 }
 
 .section-head {
