@@ -56,7 +56,7 @@ Everything needed to publish HN Parallax in the Chrome Web Store, except the act
 **Promotional images** (optional):
 
 - Small promo tile: `store/promo-440x280.png` (440x280)
-- Marquee: not prepared
+- Marquee: `store/marquee-1400x560.png` (1400x560)
 
 ## Privacy practices tab
 
