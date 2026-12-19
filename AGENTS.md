@@ -1,23 +1,29 @@
-# Agent notes
+# Agent instructions
 
-Commands: `npm run check` (typecheck, Vitest, build) and `npm run package` (check plus `release/hn-parallax-<version>.zip`). Load `dist/` as an unpacked extension; rebuild before browser verification.
+HN Parallax is a Manifest V3 Chrome extension that opens an HN-style digest explaining what a Hacker News article says and what the discussion thinks.
 
-Layout:
+## Before changing code
 
-- `src/background.ts`: service worker. Handles `list-models` / `open-digest` messages and the `generate` streaming port with transient retries.
-- `src/content/index.ts`: content script on `https://news.ycombinator.com/*`. Appends ` | generate` after comment links in `td.subtext` and opens `digest.html?id=<story>`.
-- `src/digest/`: extension page. `index.ts` auto-starts generation when uncached and manages independent per-section streams, retries, and caching; `generate.ts` loads the article and builds prompts; `stream.ts` streams one section over a port.
-- `src/options.*`: HN-styled settings page; calls background for `list-models`.
-- `src/lib/`: shared pure logic (`story.ts`, `article.ts`, `fetch-article.ts`, `providers.ts`, `retry.ts`, `prompt.ts`, `comments.ts`, `sse.ts`, `cache.ts`, `settings.ts`, `protocol.ts`, `time.ts`), tested in `tests/`.
-- `src/digest.html`, `src/digest.css`, `src/options.html`, `src/options.css`: Hacker News design system (`#f6f6ef` `#hnmain`, `#ff6600` top bar and footer rule, Verdana).
-- `PRIVACY.md`, `docs/chrome-web-store.md`, `store/`: Chrome Web Store policy, listing copy, and listing assets.
+1. Read [docs/architecture.md](docs/architecture.md) for the module map, `#subpath` entry points, and MV3 trust boundaries.
+2. Read [docs/engineering-conventions.md](docs/engineering-conventions.md) and [docs/typescript-conventions.md](docs/typescript-conventions.md).
+3. Inspect the affected module and its tests in `test/` before editing.
 
-Conventions:
+## Commands
 
-- Strict TypeScript, `verbatimModuleSyntax`, no runtime framework.
-- Never read or send the API key from the content script. Only the background worker calls providers; model output goes through `renderMarkdown` (marked + DOMPurify).
-- Treat article text, titles, and comments as untrusted prompt data.
-- Keep manifest permissions minimal (`storage`, `http://*/*` and `https://*/*` for article fetch and API calls, content script only on Hacker News).
-- `package.json` is the single source of the extension version; the build stamps it into `dist/manifest.json`.
-- Caching key: `digest:v2:<storyId>:<provider>:<model>:<language>` (14-day TTL in `chrome.storage.local`).
-- Commit messages: use Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`).
+- `pnpm run verify`: format check, type-aware Oxlint, TypeScript typecheck, Vitest suite, and production build.
+- `pnpm run format`: format the repo with Oxfmt.
+- `pnpm run watch`: rebuild `dist/` on TS, HTML, and CSS changes.
+- `pnpm run package`: run `verify` and build `release/hn-parallax-<version>.zip`.
+
+Load `dist/` as an unpacked extension in `chrome://extensions`; rebuild before manual browser verification.
+
+## Non-negotiable invariants
+
+- Keep `src/` flat (one folder deep) and never re-introduce a `src/lib/` or central `types.ts` dumping ground.
+- Import across modules only via `package.json` `#subpath` entry points (enforced by `.oxlintrc.json`).
+- Never read or send API keys from `src/content/`; only `src/background/` calls AI providers.
+- Parse external data (Algolia JSON, provider payloads, `chrome.storage.local`, runtime/port messages) with Zod at the boundary.
+- Sanitize all rendered model Markdown with DOMPurify and treat article text, titles, and comments as untrusted prompt data.
+- `package.json` is the single source of the extension version; `scripts/build.mjs` stamps it into `dist/manifest.json`.
+- Caching key format: `digest:v2:<storyId>:<provider>:<model>:<language>` (14-day TTL in `chrome.storage.local`).
+- Use Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`).
