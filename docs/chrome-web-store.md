@@ -98,7 +98,7 @@ Run after merging the release changes into `main` and verifying `dist/` manually
    git tag v<version>
    git push origin v<version>
    ```
-   [`.github/workflows/release.yml`](../.github/workflows/release.yml) verifies the tag matches `package.json`, runs `pnpm run package` (format, lint, typecheck, tests, build, zip with `manifest.json` at root and no `.map` files), and publishes the GitHub Release with `hn-parallax-<version>.zip` attached.
+   [`.github/workflows/release.yml`](../.github/workflows/release.yml) verifies the tag matches `package.json`, runs `pnpm run package` (format, lint, typecheck, tests, build, zip with `manifest.json` at root and no `.map` files), generates grouped release notes from Conventional Commits via [`cliff.toml`](../cliff.toml) (`git-cliff`), and publishes the GitHub Release with `hn-parallax-<version>.zip` attached.
 3. Download `hn-parallax-<version>.zip` from the GitHub Release (or run `pnpm run package` locally), upload it in the Chrome Web Store dashboard, and click **Submit for review**.
 4. After approval, Chrome updates installed users automatically. Use **defer publish** or a staged rollout if you want to control timing.
 
