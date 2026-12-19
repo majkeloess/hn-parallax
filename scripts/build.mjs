@@ -1,52 +1,72 @@
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
-import esbuild from "esbuild";
+import { watch as watchFile } from 'node:fs'
+import { existsSync } from 'node:fs'
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import esbuild from 'esbuild'
 
-const watch = process.argv.includes("--watch");
-const outdir = "dist";
-const pkg = JSON.parse(await readFile("package.json", "utf8"));
+const watch = process.argv.includes('--watch')
+const outdir = 'dist'
 
-await rm(outdir, { recursive: true, force: true });
-await mkdir(outdir, { recursive: true });
+const STATIC_ASSETS = [
+	['src/options/options.html', `${outdir}/options.html`],
+	['src/options/options.css', `${outdir}/options.css`],
+	['src/digest/digest.html', `${outdir}/digest.html`],
+	['src/digest/digest.css', `${outdir}/digest.css`],
+	['src/content/content.css', `${outdir}/content.css`],
+]
 
-await cp("public", outdir, { recursive: true });
-await cp("src/options.html", `${outdir}/options.html`);
-await cp("src/options.css", `${outdir}/options.css`);
-await cp("src/digest.html", `${outdir}/digest.html`);
-await cp("src/digest.css", `${outdir}/digest.css`);
-await cp("src/content.css", `${outdir}/content.css`);
+async function copyStaticAssets() {
+	const pkg = JSON.parse(await readFile('package.json', 'utf8'))
+	await cp('public', outdir, { recursive: true })
+	for (const [from, to] of STATIC_ASSETS) {
+		await cp(from, to)
+	}
 
-// package.json is the single source of the release version.
-const manifestPath = `${outdir}/manifest.json`;
-const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-manifest.version = pkg.version;
-await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+	// package.json is the single source of the release version.
+	const manifestPath = `${outdir}/manifest.json`
+	const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+	manifest.version = pkg.version
+	await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+}
 
-if (!existsSync("public/icons/icon128.png")) {
-  console.warn("Warning: public/icons/icon128.png is missing. The extension will load without icons.");
+await rm(outdir, { recursive: true, force: true })
+await mkdir(outdir, { recursive: true })
+await copyStaticAssets()
+
+if (!existsSync('public/icons/icon128.png')) {
+	console.warn(
+		'Warning: public/icons/icon128.png is missing. The extension will load without icons.',
+	)
 }
 
 const context = await esbuild.context({
-  entryPoints: {
-    background: "src/background.ts",
-    content: "src/content/index.ts",
-    options: "src/options.ts",
-    digest: "src/digest/index.ts",
-  },
-  outdir,
-  bundle: true,
-  format: "iife",
-  target: "chrome120",
-  platform: "browser",
-  sourcemap: true,
-  logLevel: "info",
-});
+	entryPoints: {
+		background: 'src/background/index.ts',
+		content: 'src/content/index.ts',
+		options: 'src/options/index.ts',
+		digest: 'src/digest/index.ts',
+	},
+	outdir,
+	bundle: true,
+	minify: !watch,
+	format: 'iife',
+	target: 'chrome120',
+	platform: 'browser',
+	sourcemap: true,
+	logLevel: 'info',
+})
 
 if (watch) {
-  await context.watch();
-  console.log("Watching for changes. Load dist/ as an unpacked extension.");
+	await context.watch()
+	for (const [from, to] of STATIC_ASSETS) {
+		watchFile(from, () => {
+			void cp(from, to).catch((error) => {
+				console.error(`Failed to copy ${from}:`, error)
+			})
+		})
+	}
+	console.log('Watching for changes. Load dist/ as an unpacked extension.')
 } else {
-  await context.rebuild();
-  await context.dispose();
-  console.log("Built dist/. Load it as an unpacked extension in chrome://extensions.");
+	await context.rebuild()
+	await context.dispose()
+	console.log('Built dist/. Load it as an unpacked extension in chrome://extensions.')
 }
