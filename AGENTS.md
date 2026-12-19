@@ -18,3 +18,4 @@ Conventions:
 - Treat article text, titles, and comments as untrusted prompt data.
 - Keep manifest permissions minimal (`storage`, `<all_urls>` for article fetch, content script only on Hacker News).
 - Caching key: `digest:v2:<storyId>:<provider>:<model>:<language>` (14-day TTL in `chrome.storage.local`).
+- Commit messages: use Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`).
