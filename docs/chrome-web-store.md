@@ -39,7 +39,7 @@ Everything needed to publish HN Parallax in the Chrome Web Store, except the act
 >
 > Both sections stream in parallel as the model writes. Each section has its own stop and retry controls, and a failed article fetch does not block the discussion summary. Digests are cached locally for 14 days, and the output language can be changed per story.
 >
-> Bring your own AI provider: OpenAI or any OpenAI-compatible API (OpenRouter, Groq, Together, Ollama, LM Studio, and others), Anthropic, or Google Gemini. Your API key is stored only in your browser and is sent only to the provider you configure. No telemetry, no account, and no developer-operated server.
+> Bring your own AI provider: connect OpenAI, Anthropic, or Google Gemini with your own API key, or point it at any OpenAI-compatible API endpoint. Your API key is stored only in your browser and is sent only to the provider you configure. No telemetry, no account, and no developer-operated server.
 >
 > Not affiliated with Y Combinator or Hacker News.
 
@@ -108,3 +108,4 @@ Run after merging the release changes into `main` and verifying `dist/` manually
 - The extension sends article and comment text to a provider chosen by the user. This is the core purpose and is disclosed in the listing, privacy policy, and privacy tab.
 - The icon uses the Hacker News "Y" mark. The README, options footer, listing description, and privacy policy all state that the project is not affiliated with Y Combinator or Hacker News. If Y Combinator objects, replace the icon with a neutral mark.
 - Everything executes from the packaged bundle. There are no remote scripts, `eval` calls, or developer servers.
+- Keep the detailed description free of long enumerations of third-party brand names; the Chrome Web Store flags provider lists as keyword spam. Mention the supported providers once, in prose.
