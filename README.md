@@ -9,7 +9,7 @@ HN Parallax is a lightweight Manifest V3 Chrome extension that adds a `generate`
 
 ## Highlights
 
-- **Bring your own provider**: works with OpenAI-compatible APIs (OpenAI, OpenRouter, Groq, Together, Ollama, LM Studio), Anthropic, and Google Gemini.
+- **Bring your own provider**: works with OpenAI, Anthropic, and Google Gemini, plus any OpenAI-compatible API endpoint.
 - **Two independent streams**: article summary and comment-thread synthesis stream in parallel with per-section stop, retry, and automatic pre-output retry on transient failures.
 - **Follow-up prompt export**: one-click `copy for llm` bundles story metadata, URL, and both summaries into a clean prompt for deeper chat.
 - **Local-first and private**: API keys and 14-day cached digests stay in `chrome.storage.local`; zero telemetry, zero backend servers.
@@ -17,17 +17,7 @@ HN Parallax is a lightweight Manifest V3 Chrome extension that adds a `generate`
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  HN["Hacker News Page\n(src/content)"] -- "open-digest" --> BG["Background Worker\n(src/background)"]
-  OPT["Settings Page\n(src/options)"] -- "list-models" --> BG
-  DIG["Digest Page\n(src/digest)"] <-- "generate port" --> BG
-  BG -- "API key + prompts" --> LLM["AI Providers\n(src/llm)"]
-  DIG --> ALG["HN Algolia API\n(src/hn)"]
-  DIG --> WEB["SSRF-Guarded Article Fetch\n(src/article)"]
-```
-
-See [docs/architecture.md](docs/architecture.md) for the module map, `#subpath` encapsulation, and security model.
+See [docs/architecture.md](docs/architecture.md) for the runtime diagram, module map, `#subpath` encapsulation, and security model.
 
 ## Install
 
