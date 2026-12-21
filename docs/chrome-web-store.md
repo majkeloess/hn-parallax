@@ -34,12 +34,12 @@ Everything needed to publish HN Parallax in the Chrome Web Store, except the act
 
 > HN Parallax adds a `generate` link to Hacker News story rows and item pages. Clicking it opens a Hacker News-styled page that explains the story from two angles:
 >
-> - **What the article is about**: a clear summary of the linked article, including its main claims, evidence, and limits.
-> - **What Hacker News thinks**: a synthesis of the comment thread, including points of agreement, disagreements, and corrections.
+> • What the article is about: a clear summary of the linked article, including its main claims, evidence, and limits.
+> • What Hacker News thinks: a synthesis of the comment thread, including points of agreement, disagreements, and corrections.
 >
-> Both sections stream in parallel as the model writes. Each section has its own stop and retry controls, and a failed article fetch does not block the discussion summary. Digests are cached locally for 14 days, and the output language can be changed per story.
+> Both sections stream in parallel as the model writes. Each section has its own stop and retry controls, and a failed article fetch does not block the discussion summary. Digests are cached locally for 14 days, the output language can be changed per story, and you can copy a follow-up prompt with the story and both summaries into your AI chat.
 >
-> Bring your own AI provider: connect OpenAI, Anthropic, or Google Gemini with your own API key, or point it at any OpenAI-compatible API endpoint. Your API key is stored only in your browser and is sent only to the provider you configure. No telemetry, no account, and no developer-operated server.
+> Bring your own AI provider. Your API key is stored only in your browser and is sent only to the provider you configure. No telemetry, no account, and no developer-operated server.
 >
 > Not affiliated with Y Combinator or Hacker News.
 
