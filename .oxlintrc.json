@@ -68,7 +68,7 @@
               },
               {
                 "name": "#llm/providers",
-                "message": "Only the background worker may call AI providers."
+                "message": "Content scripts must never call AI providers."
               },
               {
                 "name": "#llm/prompts",
@@ -94,7 +94,7 @@
       }
     },
     {
-      "files": ["src/digest/**", "src/options/**"],
+      "files": ["src/options/**"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -102,7 +102,7 @@
             "paths": [
               {
                 "name": "#llm/providers",
-                "message": "Only the background worker may call AI providers directly."
+                "message": "Options page lists models through the background worker."
               }
             ],
             "patterns": [

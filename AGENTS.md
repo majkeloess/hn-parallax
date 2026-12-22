@@ -21,7 +21,7 @@ Load `dist/` as an unpacked extension in `chrome://extensions`; rebuild before m
 
 - Keep `src/` flat (one folder deep) and never re-introduce a `src/lib/` or central `types.ts` dumping ground.
 - Import across modules only via `package.json` `#subpath` entry points (enforced by `.oxlintrc.json`).
-- Never read or send API keys from `src/content/`; only `src/background/` calls AI providers.
+- Never read or send API keys from `src/content/`; only trusted extension surfaces (`src/digest/` for streaming, `src/background/` for model listing) call AI providers.
 - Parse external data (Algolia JSON, provider payloads, `chrome.storage.local`, runtime/port messages) with Zod at the boundary.
 - Sanitize all rendered model Markdown with DOMPurify and treat article text, titles, and comments as untrusted prompt data.
 - `package.json` is the single source of the extension version; `scripts/build.mjs` stamps it into `dist/manifest.json`.

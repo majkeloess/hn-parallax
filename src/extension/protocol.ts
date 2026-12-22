@@ -22,45 +22,12 @@ const runtimeResponseSchema = z.discriminatedUnion('ok', [
 
 export type RuntimeResponse<T = unknown> = { ok: true; data: T } | { ok: false; error: string }
 
-export const portClientMessageSchema = z.discriminatedUnion('type', [
-	z.object({
-		type: z.literal('start'),
-		request: generateRequestSchema,
-	}),
-	z.object({ type: z.literal('ping') }),
-])
-export type PortClientMessage = z.infer<typeof portClientMessageSchema>
-
-export const portServerMessageSchema = z.discriminatedUnion('type', [
-	z.object({ type: z.literal('delta'), text: z.string() }),
-	z.object({
-		type: z.literal('retrying'),
-		attempt: z.number(),
-		delayMs: z.number(),
-		reason: z.string(),
-	}),
-	z.object({ type: z.literal('keepalive') }),
-	z.object({ type: z.literal('done') }),
-	z.object({ type: z.literal('error'), message: z.string() }),
-])
-export type PortServerMessage = z.infer<typeof portServerMessageSchema>
-
 const modelListDataSchema = z.object({
 	models: z.array(z.string()),
 })
 
 export function parseRuntimeRequest(raw: unknown): RuntimeRequest | null {
 	const parsed = runtimeRequestSchema.safeParse(raw)
-	return parsed.success ? parsed.data : null
-}
-
-export function parsePortClientMessage(raw: unknown): PortClientMessage | null {
-	const parsed = portClientMessageSchema.safeParse(raw)
-	return parsed.success ? parsed.data : null
-}
-
-export function parsePortServerMessage(raw: unknown): PortServerMessage | null {
-	const parsed = portServerMessageSchema.safeParse(raw)
 	return parsed.success ? parsed.data : null
 }
 

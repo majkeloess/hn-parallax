@@ -8,11 +8,7 @@ import {
 	removeDigest,
 	type CachedDigest,
 } from '#extension/cache'
-import {
-	parsePortClientMessage,
-	parsePortServerMessage,
-	parseRuntimeRequest,
-} from '#extension/protocol'
+import { parseRuntimeRequest } from '#extension/protocol'
 import {
 	DEFAULT_BASE_URL,
 	DEFAULT_SETTINGS,
@@ -238,32 +234,12 @@ describe('cache & relativeTime', () => {
 })
 
 describe('protocol boundary parsers', () => {
-	it('parses valid runtime and port messages and rejects malformed shapes', () => {
+	it('parses valid runtime messages and rejects malformed shapes', () => {
 		expect(parseRuntimeRequest({ type: 'open-digest', id: '42' })).toEqual({
 			type: 'open-digest',
 			id: '42',
 		})
 		expect(parseRuntimeRequest({ type: 'open-digest', id: 42 })).toBeNull()
 		expect(parseRuntimeRequest({ type: 'unknown' })).toBeNull()
-
-		expect(
-			parsePortClientMessage({
-				type: 'start',
-				request: { system: 's', user: 'u' },
-			}),
-		).toEqual({
-			type: 'start',
-			request: { system: 's', user: 'u' },
-		})
-		expect(parsePortClientMessage({ type: 'ping' })).toEqual({ type: 'ping' })
-		expect(parsePortClientMessage({ type: 'start', request: { system: 1 } })).toBeNull()
-
-		expect(parsePortServerMessage({ type: 'delta', text: 'hi' })).toEqual({
-			type: 'delta',
-			text: 'hi',
-		})
-		expect(parsePortServerMessage({ type: 'keepalive' })).toEqual({ type: 'keepalive' })
-		expect(parsePortServerMessage({ type: 'done' })).toEqual({ type: 'done' })
-		expect(parsePortServerMessage({ type: 'retrying', attempt: '1' })).toBeNull()
 	})
 })

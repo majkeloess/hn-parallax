@@ -30,7 +30,7 @@ Before opening a pull request, read:
 Key rules enforced automatically by `.oxlintrc.json`:
 
 - Keep `src/` flat (one folder deep); import across modules via `#subpath` entry points (`#hn`, `#article`, `#llm/prompts`, `#llm/providers`, `#extension/*`).
-- Never access settings, cache, or AI providers from `src/content/`; only `src/background/` calls AI providers.
+- Never access settings, cache, or AI providers from `src/content/`; only trusted extension surfaces (`src/digest/` and `src/background/`) call AI providers.
 - Parse untrusted external payloads with Zod at module boundaries and sanitize rendered model Markdown with DOMPurify.
 
 ## Verification

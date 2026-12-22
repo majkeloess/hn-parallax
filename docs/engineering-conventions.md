@@ -29,7 +29,7 @@ A deep module hides substantial behavior behind a small, clear public interface.
 ## Preserve MV3 security invariants
 
 - Never read, store, or transmit API keys from the content script.
-- Only `src/background/` calls AI providers directly.
+- Only trusted extension surfaces (`src/digest/` for streaming, `src/background/` for model listing) call AI providers directly.
 - Treat article HTML, titles, URLs, and Hacker News comments as untrusted input: validate URLs against SSRF/private networks, escape prompt delimiters, and sanitize all rendered model Markdown with DOMPurify.
 - Keep `public/manifest.json` permissions minimal (`storage`, `http://*/*`, `https://*/*`, content script only on `https://news.ycombinator.com/*`).
 

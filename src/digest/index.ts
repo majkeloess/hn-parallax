@@ -12,6 +12,7 @@ import { MAX_STREAM_ATTEMPTS, type GenerateRequest } from '#extension/protocol'
 import { LANGUAGES, getSettings, safeConfig, type SafeConfig } from '#extension/settings'
 import { fetchStory, type StoryThread } from '#hn'
 import { buildArticlePrompt, buildDiscussionPrompt, buildFollowUpPrompt } from '#llm/prompts'
+import { retryTransient, streamCompletion } from '#llm/providers'
 import { renderMarkdown } from './markdown.ts'
 import {
 	SECTIONS,
@@ -33,7 +34,6 @@ import {
 	type DigestSections,
 	type SectionId,
 } from './state.ts'
-import { streamOverPort } from './stream.ts'
 
 const LAST_LANGUAGE_KEY = 'lastLanguage'
 const HN_URL = 'https://news.ycombinator.com/'
@@ -428,21 +428,33 @@ class DigestPage {
 		this.syncGlobalControls()
 
 		try {
-			await streamOverPort(request, controller.signal, {
-				onDelta: (text) => {
-					const next = appendSectionDelta(this.sections[id], started.runId, text)
-					if (next === this.sections[id]) return
-					this.sections[id] = next
-					this.scheduleRender()
+			const settings = await getSettings()
+			await retryTransient(
+				(markOutput) =>
+					streamCompletion({
+						settings,
+						system: request.system,
+						user: request.user,
+						signal: controller.signal,
+						onDelta: (text) => {
+							markOutput()
+							const next = appendSectionDelta(this.sections[id], started.runId, text)
+							if (next === this.sections[id]) return
+							this.sections[id] = next
+							this.scheduleRender()
+						},
+					}),
+				{
+					signal: controller.signal,
+					onRetry: ({ attempt }) => {
+						const phase = `retrying (${attempt}/${MAX_STREAM_ATTEMPTS - 1})...`
+						const next = updateSectionPhase(this.sections[id], started.runId, phase)
+						if (next === this.sections[id]) return
+						this.sections[id] = next
+						this.setSectionStateText(id, phase)
+					},
 				},
-				onRetry: (attempt) => {
-					const phase = `retrying (${attempt}/${MAX_STREAM_ATTEMPTS - 1})...`
-					const next = updateSectionPhase(this.sections[id], started.runId, phase)
-					if (next === this.sections[id]) return
-					this.sections[id] = next
-					this.setSectionStateText(id, phase)
-				},
-			})
+			)
 
 			if (this.sections[id].runId !== started.runId) return
 			this.controllers[id] = null
