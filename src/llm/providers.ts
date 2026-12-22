@@ -48,7 +48,14 @@ const googleDeltaSchema = z.object({
 			z.object({
 				content: z
 					.object({
-						parts: z.array(z.object({ text: z.unknown().optional() })).optional(),
+						parts: z
+							.array(
+								z.object({
+									text: z.unknown().optional(),
+									thought: z.boolean().optional(),
+								}),
+							)
+							.optional(),
 					})
 					.optional(),
 			}),
@@ -259,7 +266,9 @@ export function extractDelta(provider: ProviderId, data: string): string {
 			}
 			const parts = res.data.candidates?.[0]?.content?.parts
 			if (!parts) return ''
-			return parts.map((part) => (typeof part.text === 'string' ? part.text : '')).join('')
+			return parts
+				.map((part) => (part.thought !== true && typeof part.text === 'string' ? part.text : ''))
+				.join('')
 		}
 		default: {
 			const exhaustive: never = provider

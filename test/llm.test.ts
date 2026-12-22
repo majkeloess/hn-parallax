@@ -102,12 +102,22 @@ describe('extractDelta', () => {
 		).toThrow('nope')
 	})
 
-	it('reads Gemini candidate parts', () => {
+	it('reads Gemini candidate parts and skips thought parts', () => {
 		expect(
 			extractDelta(
 				'google',
 				JSON.stringify({
-					candidates: [{ content: { parts: [{ text: 'A' }, { text: 'B' }] } }],
+					candidates: [
+						{
+							content: {
+								parts: [
+									{ text: 'internal reasoning', thought: true },
+									{ text: 'A' },
+									{ text: 'B' },
+								],
+							},
+						},
+					],
 				}),
 			),
 		).toBe('AB')
