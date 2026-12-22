@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { extractArticle, fetchArticleHtml, isBlockedArticleHost, loadArticle } from '#article'
+import {
+	ARTICLE_FETCH_TIMEOUT_MS,
+	extractArticle,
+	fetchArticleHtml,
+	isBlockedArticleHost,
+	loadArticle,
+} from '#article'
 import type { Story } from '#hn'
 
 afterEach(() => {
@@ -155,6 +161,23 @@ describe('fetchArticleHtml', () => {
 		)
 
 		await expect(fetchArticleHtml('https://example.com/paper.pdf')).rejects.toThrow(/PDF/)
+	})
+
+	it('times out stalled article fetches without retrying', async () => {
+		expect(ARTICLE_FETCH_TIMEOUT_MS).toBe(10_000)
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+			(_input, init) =>
+				new Promise<Response>((_resolve, reject) => {
+					init?.signal?.addEventListener('abort', () => {
+						reject(init.signal?.reason ?? new DOMException('Timed out', 'TimeoutError'))
+					})
+				}),
+		)
+
+		await expect(fetchArticleHtml('https://example.com/slow', undefined, 20)).rejects.toThrow(
+			/took too long to load/,
+		)
+		expect(fetchSpy).toHaveBeenCalledTimes(1)
 	})
 })
 

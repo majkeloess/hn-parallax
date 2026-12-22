@@ -37,6 +37,7 @@ import { streamOverPort } from './stream.ts'
 
 const LAST_LANGUAGE_KEY = 'lastLanguage'
 const HN_URL = 'https://news.ycombinator.com/'
+const DISCUSSION_ARTICLE_WAIT_MS = 3_000
 
 type SectionEls = {
 	state: HTMLElement
@@ -243,7 +244,8 @@ class DigestPage {
 	}
 
 	private async generateAll(forceRefetch: boolean): Promise<void> {
-		if (!this.thread || this.loadingStory) return
+		const thread = this.thread
+		if (!thread || this.loadingStory) return
 		const config = await this.refreshConfig()
 		if (!config) return
 
@@ -263,9 +265,11 @@ class DigestPage {
 		}
 		this.syncGlobalControls()
 
-		const article = await this.ensureArticle(forceRefetch, token)
+		const articlePromise = this.ensureArticle(forceRefetch, token)
+		const initialArticle = await waitForArticle(articlePromise, DISCUSSION_ARTICLE_WAIT_MS)
 		if (token !== this.contextToken) return
-		if (!article) {
+
+		if (initialArticle.settled && !initialArticle.value) {
 			for (const id of SECTIONS) {
 				this.sections[id] = stopSectionState(this.sections[id], this.sections[id].runId)
 				this.renderSection(id)
@@ -274,32 +278,42 @@ class DigestPage {
 			return
 		}
 
-		const tasks: Promise<void>[] = []
-		if (article.kind === 'ready') {
-			const articleReq = buildArticlePrompt({
-				story: this.thread.story,
-				language: this.language,
-				article: article.text,
-				articleSource: article.source,
-			})
-			tasks.push(this.runStream('article', articleReq, config, this.language))
-		} else {
-			this.sections.article = markSectionUnavailable(this.sections.article, article.reason)
-			this.renderSection('article')
-		}
+		const articleTask = (async () => {
+			const article = initialArticle.settled ? initialArticle.value : await articlePromise
+			if (token !== this.contextToken) return
+			if (!article) {
+				this.sections.article = stopSectionState(this.sections.article, this.sections.article.runId)
+				this.renderSection('article')
+				this.syncGlobalControls()
+				return
+			}
+			if (article.kind === 'ready') {
+				const articleReq = buildArticlePrompt({
+					story: thread.story,
+					language: this.language,
+					article: article.text,
+					articleSource: article.source,
+				})
+				await this.runStream('article', articleReq, config, this.language)
+			} else {
+				this.sections.article = markSectionUnavailable(this.sections.article, article.reason)
+				this.renderSection('article')
+				this.syncGlobalControls()
+			}
+		})()
 
 		const discussionReq = buildDiscussionPrompt({
-			story: this.thread.story,
+			story: thread.story,
 			language: this.language,
-			article,
-			comments: this.thread.thread.text,
-			includedComments: this.thread.thread.included,
-			totalComments: this.thread.thread.total,
+			article: initialArticle.settled ? initialArticle.value : null,
+			comments: thread.thread.text,
+			includedComments: thread.thread.included,
+			totalComments: thread.thread.total,
 		})
-		tasks.push(this.runStream('discussion', discussionReq, config, this.language))
+		const discussionTask = this.runStream('discussion', discussionReq, config, this.language)
 		this.syncGlobalControls()
 
-		await Promise.all(tasks)
+		await Promise.all([articleTask, discussionTask])
 	}
 
 	private async retrySection(id: SectionId): Promise<void> {
@@ -471,6 +485,10 @@ class DigestPage {
 	}
 
 	private stopSection(id: SectionId): void {
+		if (id === 'article') {
+			this.fetchController?.abort()
+			this.fetchController = null
+		}
 		const controller = this.controllers[id]
 		this.controllers[id] = null
 		controller?.abort()
@@ -825,6 +843,21 @@ function externalLink(href: string, text: string): HTMLAnchorElement {
 	link.target = '_blank'
 	link.rel = 'noopener noreferrer'
 	return link
+}
+
+type ArticleWaitResult = { settled: true; value: ArticleResult | null } | { settled: false }
+
+function waitForArticle(
+	articlePromise: Promise<ArticleResult | null>,
+	ms: number,
+): Promise<ArticleWaitResult> {
+	return new Promise((resolve) => {
+		const timer = window.setTimeout(() => resolve({ settled: false }), ms)
+		void articlePromise.then((value) => {
+			window.clearTimeout(timer)
+			resolve({ settled: true, value })
+		})
+	})
 }
 
 void new DigestPage().init()
