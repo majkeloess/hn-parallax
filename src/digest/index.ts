@@ -668,10 +668,8 @@ class DigestPage {
 		this.languageSelect.disabled = !this.storyId || this.loadingStory
 	}
 
-	private renderModelNote(cached?: Pick<CachedDigest, 'provider' | 'model'>): void {
-		const provider = cached?.provider || (this.config?.configured ? this.config.provider : '')
-		const model = cached?.model || (this.config?.configured ? this.config.model : '')
-		this.modelNote.textContent = provider && model ? `${provider} / ${model}` : model
+	private renderModelNote(cached?: Pick<CachedDigest, 'model'>): void {
+		this.modelNote.textContent = cached?.model || (this.config?.configured ? this.config.model : '')
 	}
 
 	private renderLoadingHeader(): void {
