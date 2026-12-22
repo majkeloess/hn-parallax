@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_SETTINGS } from '#extension/settings'
 import {
 	ARTICLE_BUDGET,
 	DISCUSSION_ARTICLE_BUDGET,
@@ -8,7 +9,14 @@ import {
 	truncateMiddle,
 	type DiscussionPromptInput,
 } from '#llm/prompts'
-import { MAX_ATTEMPTS, ProviderError, extractDelta, parseSse, retryTransient } from '#llm/providers'
+import {
+	MAX_ATTEMPTS,
+	ProviderError,
+	extractDelta,
+	parseSse,
+	retryTransient,
+	streamCompletion,
+} from '#llm/providers'
 import type { Story } from '#hn'
 
 const encoder = new TextEncoder()
@@ -208,6 +216,55 @@ describe('retryTransient', () => {
 			),
 		).rejects.toThrow('overloaded')
 		expect(calls).toBe(MAX_ATTEMPTS)
+	})
+})
+
+describe('streamCompletion request payloads', () => {
+	afterEach(() => {
+		vi.restoreAllMocks()
+	})
+
+	it('omits temperature for OpenAI, Anthropic, and Google so thinking models use defaults', async () => {
+		const cases = [
+			{
+				provider: 'openai' as const,
+				sse: 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n',
+			},
+			{
+				provider: 'anthropic' as const,
+				sse: 'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}\n\n',
+			},
+			{
+				provider: 'google' as const,
+				sse: 'data: {"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}\n\n',
+			},
+		]
+
+		for (const { provider, sse } of cases) {
+			let capturedBody = ''
+			vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async (_url, init) => {
+				capturedBody = typeof init?.body === 'string' ? init.body : ''
+				return new Response(streamFrom([sse]), {
+					status: 200,
+					headers: { 'content-type': 'text/event-stream' },
+				})
+			})
+
+			await streamCompletion({
+				settings: {
+					...DEFAULT_SETTINGS,
+					provider,
+					apiKey: 'test-key',
+					model: 'test-model',
+				},
+				system: 'sys',
+				user: 'usr',
+				signal: new AbortController().signal,
+				onDelta: () => undefined,
+			})
+
+			expect(capturedBody, provider).not.toContain('temperature')
+		}
 	})
 })
 

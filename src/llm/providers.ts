@@ -170,10 +170,10 @@ async function streamAnthropic(options: StreamOptions, model: string): Promise<v
 			'anthropic-version': '2023-06-01',
 			'anthropic-dangerous-direct-browser-access': 'true',
 		},
+		// No temperature: let each model use its provider default (reasoning/thinking models can reject or degrade on low values).
 		body: JSON.stringify({
 			model,
 			max_tokens: 4096,
-			temperature: 0.3,
 			stream: true,
 			system: options.system,
 			messages: [{ role: 'user', content: options.user }],
@@ -197,12 +197,11 @@ async function streamGoogle(options: StreamOptions, model: string): Promise<void
 			'content-type': 'application/json',
 			'x-goog-api-key': key,
 		},
+		// No maxOutputTokens or temperature: thinking models count reasoning tokens
+		// against maxOutputTokens and can loop or leak thoughts below default temperature.
 		body: JSON.stringify({
 			systemInstruction: { parts: [{ text: options.system }] },
 			contents: [{ role: 'user', parts: [{ text: options.user }] }],
-			// No maxOutputTokens: on thinking models the cap also covers reasoning
-			// tokens, and a low cap ends the stream before any text arrives.
-			generationConfig: { temperature: 0.3 },
 		}),
 		signal: options.signal,
 	})
