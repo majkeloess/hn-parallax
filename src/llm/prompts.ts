@@ -3,6 +3,7 @@ import type { GenerateRequest } from '#extension/protocol'
 import type { Story } from '#hn'
 
 export const ARTICLE_BUDGET = 24000
+export const DISCUSSION_ARTICLE_BUDGET = 8000
 
 const MIDDLE_MARKER = '\n\n[middle of the article omitted]\n\n'
 
@@ -71,10 +72,10 @@ function storyMetadata(story: Story): string {
 		.join('\n')
 }
 
-function articleBlock(article: ArticleResult | null): string {
+function articleBlock(article: ArticleResult | null, budget: number = ARTICLE_BUDGET): string {
 	if (article?.kind === 'ready' && article.text.trim()) {
 		const attr = article.source === 'hn' ? ' source="Hacker News post"' : ''
-		return `<article${attr}>\n${escapePromptDelimiters(truncateMiddle(article.text, ARTICLE_BUDGET))}\n</article>`
+		return `<article${attr}>\n${escapePromptDelimiters(truncateMiddle(article.text, budget))}\n</article>`
 	}
 	const error = article?.kind === 'unavailable' ? article.reason : null
 	const reason = error?.trim()
@@ -130,7 +131,7 @@ Use the article, when present, to tell whether commenters are correcting it or m
 Aim for 3 to 5 paragraphs (about 300 to 600 words).
 
 ${styleRules(language)}`,
-		user: `${storyMetadata(input.story)}\n\n${articleBlock(input.article)}\n\n${commentsBlock(input)}`,
+		user: `${storyMetadata(input.story)}\n\n${articleBlock(input.article, DISCUSSION_ARTICLE_BUDGET)}\n\n${commentsBlock(input)}`,
 	}
 }
 
