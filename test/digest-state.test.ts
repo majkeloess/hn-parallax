@@ -84,6 +84,37 @@ describe('digest section state machine', () => {
 		expect(failed.status).toBe('error')
 		expect(sectionMarkdown(failed)).toBe('First point.')
 		expect(sectionNotice(failed)).toBe('Network dropped.')
+		expect(sectionLabel(failed)).toEqual({ text: 'failed (writing)', isError: true })
+	})
+
+	it('records the exact normalized step when a section fails', () => {
+		const initial = createInitialSections()
+
+		const thinking = updateSectionPhase(
+			startSection(initial.article, 'thinking...'),
+			1,
+			'thinking... 14s',
+		)
+		expect(sectionLabel(failSectionState(thinking, 1, 'Timeout'))).toEqual({
+			text: 'failed (thinking)',
+			isError: true,
+		})
+
+		const retrying = updateSectionPhase(
+			startSection(initial.discussion, 'thinking...'),
+			1,
+			'retrying (1/2)...',
+		)
+		expect(sectionLabel(failSectionState(retrying, 1, 'Rate limited'))).toEqual({
+			text: 'failed (retrying)',
+			isError: true,
+		})
+
+		const reading = startSection(initial.article, 'reading article...')
+		expect(sectionLabel(failSectionState(reading, 1, 'HTTP 500'))).toEqual({
+			text: 'failed (reading article)',
+			isError: true,
+		})
 	})
 
 	it('restores sections from cached digests and checks cache eligibility', () => {

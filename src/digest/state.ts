@@ -13,7 +13,13 @@ export type SectionState =
 	| { status: 'done'; runId: number; markdown: string }
 	| { status: 'unavailable'; runId: number; notice: string }
 	| { status: 'stopped'; runId: number; markdown: string; notice: string }
-	| { status: 'error'; runId: number; markdown: string; notice: string }
+	| {
+			status: 'error'
+			runId: number
+			markdown: string
+			notice: string
+			failedPhase?: string | undefined
+	  }
 
 export type DigestSections = Record<SectionId, SectionState>
 
@@ -85,12 +91,21 @@ export function failSectionState(
 	message: string,
 ): SectionState {
 	if (current.runId !== runId) return current
+	const failedPhase = current.status === 'busy' ? normalizePhase(current.phase) : ''
 	return {
 		status: 'error',
 		runId,
 		markdown: sectionMarkdown(current),
 		notice: message,
+		...(failedPhase ? { failedPhase } : {}),
 	}
+}
+
+function normalizePhase(phase: string): string {
+	return phase
+		.replace(/\s*\(\d+\/\d+\)/g, '')
+		.replace(/\.\.\.(?:\s+\d+s)?$/i, '')
+		.trim()
 }
 
 export function markSectionUnavailable(current: SectionState, notice: string | null): SectionState {
@@ -176,7 +191,10 @@ export function sectionLabel(section: SectionState): {
 		case 'stopped':
 			return { text: 'stopped', isError: false }
 		case 'error':
-			return { text: 'failed', isError: true }
+			return {
+				text: section.failedPhase ? `failed (${section.failedPhase})` : 'failed',
+				isError: true,
+			}
 		default: {
 			const exhaustive: never = section
 			return exhaustive
