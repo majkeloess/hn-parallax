@@ -5,12 +5,13 @@ export type ArticlePayload = {
 }
 
 const MAX_BYTES = 4_000_000
-const TIMEOUT_MS = 20_000
-const RETRY_DELAY_MS = 1_200
+export const ARTICLE_FETCH_TIMEOUT_MS = 10_000
+const RETRY_DELAY_MS = 800
 
 export async function fetchArticleHtml(
 	rawUrl: string,
 	signal?: AbortSignal,
+	timeoutMs = ARTICLE_FETCH_TIMEOUT_MS,
 ): Promise<ArticlePayload> {
 	let url: URL
 	try {
@@ -35,7 +36,7 @@ export async function fetchArticleHtml(
 	for (let attempt = 0; attempt < 2; attempt++) {
 		if (attempt > 0) await wait(RETRY_DELAY_MS, signal)
 		try {
-			return await fetchOnce(url, signal)
+			return await fetchOnce(url, signal, timeoutMs)
 		} catch (error) {
 			if (signal?.aborted) throw error
 			lastError = error
@@ -47,8 +48,12 @@ export async function fetchArticleHtml(
 
 class TransientFetchError extends Error {}
 
-async function fetchOnce(url: URL, signal?: AbortSignal): Promise<ArticlePayload> {
-	const timeout = AbortSignal.timeout(TIMEOUT_MS)
+async function fetchOnce(
+	url: URL,
+	signal?: AbortSignal,
+	timeoutMs = ARTICLE_FETCH_TIMEOUT_MS,
+): Promise<ArticlePayload> {
+	const timeout = AbortSignal.timeout(timeoutMs)
 	const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
 
 	let response: Response

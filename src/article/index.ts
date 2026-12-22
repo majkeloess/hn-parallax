@@ -5,7 +5,7 @@ import { fetchArticleHtml } from './fetch.ts'
 
 export { extractArticle } from './extract.ts'
 export type { ExtractedArticle } from './extract.ts'
-export { fetchArticleHtml, isBlockedArticleHost } from './fetch.ts'
+export { ARTICLE_FETCH_TIMEOUT_MS, fetchArticleHtml, isBlockedArticleHost } from './fetch.ts'
 export type { ArticlePayload } from './fetch.ts'
 
 export type ArticleSource = 'web' | 'hn'
