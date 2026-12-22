@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
 	ARTICLE_BUDGET,
+	DISCUSSION_ARTICLE_BUDGET,
 	buildArticlePrompt,
 	buildDiscussionPrompt,
 	buildFollowUpPrompt,
@@ -278,6 +279,28 @@ describe('prompts', () => {
 		expect(prompt.user).toContain('-END')
 		expect(prompt.user).toContain('[middle of the article omitted]')
 		expect(prompt.user.length).toBeLessThan(long.length)
+	})
+
+	it('truncates long discussion articles to a smaller budget than article prompts', () => {
+		const long = `START-${'x'.repeat(ARTICLE_BUDGET * 2)}-END`
+		const articlePrompt = buildArticlePrompt({
+			story,
+			language: 'English',
+			article: long,
+			articleSource: 'web',
+		})
+		const discussionPrompt = buildDiscussionPrompt(
+			discussionInput({ article: { kind: 'ready', text: long, source: 'web' } }),
+		)
+
+		expect(DISCUSSION_ARTICLE_BUDGET).toBeLessThan(ARTICLE_BUDGET)
+		for (const prompt of [articlePrompt, discussionPrompt]) {
+			expect(prompt.user).toContain('START-')
+			expect(prompt.user).toContain('-END')
+			expect(prompt.user).toContain('[middle of the article omitted]')
+		}
+		expect(discussionPrompt.user.length).toBeLessThan(articlePrompt.user.length)
+		expect(discussionPrompt.user.length).toBeLessThan(long.length)
 	})
 
 	it('builds discussion prompts with comment sampling notes and unavailable states', () => {
