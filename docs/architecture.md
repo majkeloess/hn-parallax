@@ -4,14 +4,14 @@ HN Parallax is a single-package Manifest V3 Chrome extension written in strict T
 
 ## Security and runtime boundaries
 
-API keys live exclusively in `chrome.storage.local` and are only sent to AI providers from the background service worker. Untrusted web content (article HTML, titles, HN comments) is delimited before prompting and sanitized through DOMPurify before rendering.
+API keys live exclusively in `chrome.storage.local` and are only used from trusted extension surfaces (`src/digest/` for long-lived SSE generation streams, `src/background/` for model listing) — never from `src/content/`. Streaming directly from the `digest.html` extension page avoids Chrome MV3’s 30-second / 5-minute service worker termination limits during long model reasoning. Untrusted web content (article HTML, titles, HN comments) is delimited before prompting and sanitized through DOMPurify before rendering.
 
 ```mermaid
 flowchart LR
   HN["Hacker News Page\n(src/content)"] -- "open-digest (storyId)" --> BG["Background Service Worker\n(src/background)"]
   OPT["Settings Page\n(src/options)"] -- "list-models" --> BG
-  DIG["Digest Page\n(src/digest)"] <-- "generate port (SSE deltas)" --> BG
-  BG -- "API key + prompts" --> LLM["AI Providers\n(OpenAI / Anthropic / Gemini)"]
+  BG -- "list models" --> LLM["AI Providers\n(OpenAI / Anthropic / Gemini)"]
+  DIG["Digest Page\n(src/digest)"] -- "SSE stream (API key + prompts)" --> LLM
   DIG -- "read-only fetch" --> ALG["HN Algolia API\n(src/hn)"]
   DIG -- "SSRF-guarded fetch" --> WEB["Linked Article\n(src/article)"]
 ```
@@ -22,9 +22,9 @@ flowchart LR
 
 ### MV3 surfaces
 
-- `src/background/`: Service worker (`index.ts`), runtime message & streaming port handlers (`handler.ts`), and sender origin verification (`sender.ts`). Only surface allowed to call `#llm/providers`.
+- `src/background/`: Service worker (`index.ts`), runtime message handlers (`handler.ts`), and sender origin verification (`sender.ts`). Handles `open-digest` tab opening and `list-models` requests.
 - `src/content/`: Content script injected on `https://news.ycombinator.com/*` (`index.ts`, `content.css`). Appends `| generate` links and requests `open-digest`. Never accesses settings, cache, or providers.
-- `src/digest/`: Extension page (`digest.html`, `digest.css`, `index.ts`), pure discriminated-union section state machine (`state.ts`), port stream client (`stream.ts`), and DOMPurify-sanitized Markdown renderer (`markdown.ts`).
+- `src/digest/`: Extension page (`digest.html`, `digest.css`, `index.ts`), pure discriminated-union section state machine (`state.ts`), and DOMPurify-sanitized Markdown renderer (`markdown.ts`). Streams completions directly from `#llm/providers` so long reasoning requests are not interrupted by MV3 service worker timeouts.
 - `src/options/`: HN-styled settings and local cache manager (`options.html`, `options.css`, `index.ts`).
 
 ### Deep domain modules
@@ -42,5 +42,5 @@ Architecture boundaries are enforced by `.oxlintrc.json`, not prose alone:
 - `src/**` forbids relative parent imports (`../*`); cross-module imports must use `#subpath` entry points.
 - `src/hn/**`, `src/article/**`, and `src/llm/**` forbid the `chrome` global to stay portable and unit-testable.
 - `src/content/**` forbids importing `#extension/settings`, `#extension/cache`, `#llm/*`, `#hn`, and `#article`.
-- `src/digest/**` and `src/options/**` forbid importing `#llm/providers`.
+- `src/options/**` forbids importing `#llm/providers` (lists models through the background worker).
 - `import/no-cycle` prevents circular dependencies across the codebase.

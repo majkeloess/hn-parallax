@@ -1,6 +1,6 @@
 import { errorMessage } from '#extension/errors'
 import type { RuntimeResponse } from '#extension/protocol'
-import { attachGeneratePort, createChromeDeps, handleRuntimeMessage } from './handler.ts'
+import { createChromeDeps, handleRuntimeMessage } from './handler.ts'
 
 const deps = createChromeDeps()
 
@@ -22,8 +22,4 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
 			} satisfies RuntimeResponse),
 	)
 	return true
-})
-
-chrome.runtime.onConnect.addListener((port) => {
-	attachGeneratePort(port, deps)
 })
