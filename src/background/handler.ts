@@ -14,6 +14,8 @@ import {
 } from '#llm/providers'
 import { isExtensionPageSender, isOpenDigestSender, type SenderLike } from './sender.ts'
 
+export const KEEPALIVE_INTERVAL_MS = 20_000
+
 export type BackgroundDeps = {
 	extensionId: string
 	getUrl: (path: string) => string
@@ -25,6 +27,8 @@ export type BackgroundDeps = {
 		task: (markOutput: () => void) => Promise<void>,
 		options: { signal: AbortSignal; onRetry: (info: RetryInfo) => void },
 	) => Promise<void>
+	keepAlive?: () => void
+	keepAliveIntervalMs?: number
 }
 
 export type GeneratePortLike = {
@@ -47,6 +51,9 @@ export function createChromeDeps(): BackgroundDeps {
 		listModels,
 		streamCompletion,
 		retryTransient,
+		keepAlive: () => {
+			void chrome.runtime.getPlatformInfo().catch(() => undefined)
+		},
 	}
 }
 
@@ -98,6 +105,13 @@ export function attachGeneratePort(port: GeneratePortLike, deps: BackgroundDeps)
 
 	const controller = new AbortController()
 	let started = false
+	let keepAliveTimer: ReturnType<typeof setInterval> | null = null
+
+	const stopKeepAlive = (): void => {
+		if (keepAliveTimer === null) return
+		clearInterval(keepAliveTimer)
+		keepAliveTimer = null
+	}
 
 	const post = (message: PortServerMessage): void => {
 		try {
@@ -107,16 +121,29 @@ export function attachGeneratePort(port: GeneratePortLike, deps: BackgroundDeps)
 		}
 	}
 
-	port.onDisconnect.addListener(() => controller.abort())
+	port.onDisconnect.addListener(() => {
+		stopKeepAlive()
+		controller.abort()
+	})
 	port.onMessage.addListener((raw: unknown) => {
-		if (started) return
 		const message = parsePortClientMessage(raw)
 		if (!message) {
+			if (started) return
 			started = true
 			post({ type: 'error', message: 'Invalid generation request.' })
 			return
 		}
+		if (message.type === 'ping') return
+		if (started) return
 		started = true
+
+		// Chrome MV3 terminates idle service workers after 30s without extension
+		// API or port activity; pulse while streaming so long model reasoning survives.
+		const intervalMs = deps.keepAliveIntervalMs ?? KEEPALIVE_INTERVAL_MS
+		keepAliveTimer = setInterval(() => {
+			deps.keepAlive?.()
+			post({ type: 'keepalive' })
+		}, intervalMs)
 
 		void (async () => {
 			try {
@@ -144,6 +171,8 @@ export function attachGeneratePort(port: GeneratePortLike, deps: BackgroundDeps)
 					type: 'error',
 					message: controller.signal.aborted ? 'Stopped.' : errorMessage(error),
 				})
+			} finally {
+				stopKeepAlive()
 			}
 		})()
 	})

@@ -255,12 +255,14 @@ describe('protocol boundary parsers', () => {
 			type: 'start',
 			request: { system: 's', user: 'u' },
 		})
+		expect(parsePortClientMessage({ type: 'ping' })).toEqual({ type: 'ping' })
 		expect(parsePortClientMessage({ type: 'start', request: { system: 1 } })).toBeNull()
 
 		expect(parsePortServerMessage({ type: 'delta', text: 'hi' })).toEqual({
 			type: 'delta',
 			text: 'hi',
 		})
+		expect(parsePortServerMessage({ type: 'keepalive' })).toEqual({ type: 'keepalive' })
 		expect(parsePortServerMessage({ type: 'done' })).toEqual({ type: 'done' })
 		expect(parsePortServerMessage({ type: 'retrying', attempt: '1' })).toBeNull()
 	})

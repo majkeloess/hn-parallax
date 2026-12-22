@@ -254,4 +254,49 @@ describe('attachGeneratePort', () => {
 		fake.emitMessage({ type: 'start', request: { system: 123 } })
 		expect(fake.posted).toEqual([{ type: 'error', message: 'Invalid generation request.' }])
 	})
+
+	it('sends keepalive pulses while a stream is running and ignores client pings', async () => {
+		vi.useFakeTimers()
+		try {
+			const keepAlive = vi.fn()
+			let finishStream!: () => void
+			const deps = createDeps({
+				keepAlive,
+				keepAliveIntervalMs: 1000,
+				streamCompletion: vi.fn(
+					({ onDelta }: StreamOptions) =>
+						new Promise<void>((resolve) => {
+							finishStream = () => {
+								onDelta('Done thinking')
+								resolve()
+							}
+						}),
+				),
+			})
+			const fake = createFakePort()
+			attachGeneratePort(fake.port, deps)
+
+			fake.emitMessage({ type: 'ping' })
+			fake.emitMessage({
+				type: 'start',
+				request: { system: 'sys', user: 'usr' },
+			})
+
+			await vi.advanceTimersByTimeAsync(2500)
+			fake.emitMessage({ type: 'ping' })
+
+			expect(keepAlive).toHaveBeenCalledTimes(2)
+			expect(fake.posted).toEqual([{ type: 'keepalive' }, { type: 'keepalive' }])
+
+			finishStream()
+			await vi.waitFor(() => {
+				expect(fake.posted.at(-1)).toEqual({ type: 'done' })
+			})
+
+			await vi.advanceTimersByTimeAsync(3000)
+			expect(keepAlive).toHaveBeenCalledTimes(2)
+		} finally {
+			vi.useRealTimers()
+		}
+	})
 })

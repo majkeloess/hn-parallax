@@ -22,10 +22,13 @@ const runtimeResponseSchema = z.discriminatedUnion('ok', [
 
 export type RuntimeResponse<T = unknown> = { ok: true; data: T } | { ok: false; error: string }
 
-export const portClientMessageSchema = z.object({
-	type: z.literal('start'),
-	request: generateRequestSchema,
-})
+export const portClientMessageSchema = z.discriminatedUnion('type', [
+	z.object({
+		type: z.literal('start'),
+		request: generateRequestSchema,
+	}),
+	z.object({ type: z.literal('ping') }),
+])
 export type PortClientMessage = z.infer<typeof portClientMessageSchema>
 
 export const portServerMessageSchema = z.discriminatedUnion('type', [
@@ -36,6 +39,7 @@ export const portServerMessageSchema = z.discriminatedUnion('type', [
 		delayMs: z.number(),
 		reason: z.string(),
 	}),
+	z.object({ type: z.literal('keepalive') }),
 	z.object({ type: z.literal('done') }),
 	z.object({ type: z.literal('error'), message: z.string() }),
 ])

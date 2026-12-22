@@ -5,6 +5,8 @@ import {
 	type PortClientMessage,
 } from '#extension/protocol'
 
+const PING_INTERVAL_MS = 20_000
+
 export type StreamHandlers = {
 	onDelta: (text: string) => void
 	onRetry: (attempt: number, delayMs: number) => void
@@ -24,10 +26,18 @@ export function streamOverPort(
 
 		const port = chrome.runtime.connect({ name: 'generate' })
 		let settled = false
+		const pingTimer = window.setInterval(() => {
+			try {
+				port.postMessage({ type: 'ping' } satisfies PortClientMessage)
+			} catch {
+				// Port is already closed; onDisconnect handles settlement.
+			}
+		}, PING_INTERVAL_MS)
 
 		const settle = (error?: Error): void => {
 			if (settled) return
 			settled = true
+			window.clearInterval(pingTimer)
 			signal.removeEventListener('abort', onAbort)
 			port.disconnect()
 			if (error) reject(error)
@@ -49,6 +59,8 @@ export function streamOverPort(
 					return
 				case 'retrying':
 					handlers.onRetry(message.attempt, message.delayMs)
+					return
+				case 'keepalive':
 					return
 				case 'done':
 					settle()
