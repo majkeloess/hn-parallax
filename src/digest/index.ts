@@ -259,7 +259,7 @@ class DigestPage {
 		for (const id of SECTIONS) {
 			this.sections[id] = startSection(
 				this.sections[id],
-				id === 'article' ? 'reading article...' : 'waiting...',
+				id === 'article' ? 'reading article...' : 'waiting for article...',
 			)
 			this.renderSection(id)
 		}
@@ -329,7 +329,7 @@ class DigestPage {
 		const needsArticle = id === 'article' && this.articleResult?.kind !== 'ready'
 		const started = startSection(
 			this.sections[id],
-			needsArticle ? 'reading article...' : 'writing...',
+			needsArticle ? 'reading article...' : 'thinking...',
 		)
 		this.sections[id] = started
 		this.renderSection(id)
@@ -420,12 +420,34 @@ class DigestPage {
 		config: SafeConfig,
 		language: string,
 	): Promise<void> {
-		const started = startSection(this.sections[id], 'writing...')
+		const started = startSection(this.sections[id], 'thinking...')
 		const controller = new AbortController()
 		this.controllers[id] = controller
 		this.sections[id] = started
 		this.renderSection(id)
 		this.syncGlobalControls()
+
+		const startedAt = Date.now()
+		let receivedOutput = false
+		let thinkingTimer: number | null = window.setInterval(() => {
+			if (receivedOutput || this.sections[id].runId !== started.runId) {
+				stopThinkingTimer()
+				return
+			}
+			const elapsed = Math.floor((Date.now() - startedAt) / 1000)
+			if (elapsed < 3) return
+			const phase = `thinking... ${elapsed}s`
+			const next = updateSectionPhase(this.sections[id], started.runId, phase)
+			if (next === this.sections[id]) return
+			this.sections[id] = next
+			this.setSectionStateText(id, phase)
+		}, 1000)
+
+		const stopThinkingTimer = (): void => {
+			if (thinkingTimer === null) return
+			window.clearInterval(thinkingTimer)
+			thinkingTimer = null
+		}
 
 		try {
 			const settings = await getSettings()
@@ -438,6 +460,15 @@ class DigestPage {
 						signal: controller.signal,
 						onDelta: (text) => {
 							markOutput()
+							if (!receivedOutput) {
+								receivedOutput = true
+								stopThinkingTimer()
+								const writing = updateSectionPhase(this.sections[id], started.runId, 'writing...')
+								if (writing !== this.sections[id]) {
+									this.sections[id] = writing
+									this.setSectionStateText(id, 'writing...')
+								}
+							}
 							const next = appendSectionDelta(this.sections[id], started.runId, text)
 							if (next === this.sections[id]) return
 							this.sections[id] = next
@@ -447,6 +478,7 @@ class DigestPage {
 				{
 					signal: controller.signal,
 					onRetry: ({ attempt }) => {
+						stopThinkingTimer()
 						const phase = `retrying (${attempt}/${MAX_STREAM_ATTEMPTS - 1})...`
 						const next = updateSectionPhase(this.sections[id], started.runId, phase)
 						if (next === this.sections[id]) return
@@ -468,6 +500,8 @@ class DigestPage {
 					? stopSectionState(this.sections[id], started.runId)
 					: failSectionState(this.sections[id], started.runId, errorMessage(error))
 			this.renderSection(id)
+		} finally {
+			stopThinkingTimer()
 		}
 
 		this.syncGlobalControls()
