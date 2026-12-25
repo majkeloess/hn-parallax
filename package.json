@@ -1,6 +1,6 @@
 {
   "name": "hn-parallax",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Chrome extension that opens an HN-style page explaining what a Hacker News article is about and what the discussion thinks.",
   "license": "MIT",
