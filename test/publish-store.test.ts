@@ -4,7 +4,8 @@ import {
 	createServiceAccountJwt,
 	parseServiceAccount,
 	publishExtension,
-} from '../scripts/publish-store.mjs'
+	type ServiceAccount,
+} from '../scripts/publish-store.ts'
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', {
 	modulusLength: 2048,
@@ -12,17 +13,23 @@ const { privateKey, publicKey } = generateKeyPairSync('rsa', {
 	privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 })
 
-const serviceAccount = {
+const serviceAccount: ServiceAccount = {
 	client_email: 'cws-publisher@test-project.iam.gserviceaccount.com',
 	private_key: privateKey,
 	token_uri: 'https://oauth2.googleapis.com/token',
 }
 
-function jsonResponse(body, status = 200) {
+function jsonResponse(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {
 		status,
 		headers: { 'Content-Type': 'application/json' },
 	})
+}
+
+function requestUrl(input: string | URL | Request): string {
+	if (typeof input === 'string') return input
+	if (input instanceof URL) return input.toString()
+	return input.url
 }
 
 describe('parseServiceAccount', () => {
@@ -34,6 +41,14 @@ describe('parseServiceAccount', () => {
 	it('rejects malformed JSON', () => {
 		expect(() => parseServiceAccount('not-json')).toThrow(/not valid JSON/)
 	})
+
+	it('rejects non-Google token_uri endpoints', () => {
+		expect(() =>
+			parseServiceAccount(
+				JSON.stringify({ ...serviceAccount, token_uri: 'https://evil.example/token' }),
+			),
+		).toThrow(/googleapis\.com/)
+	})
 })
 
 describe('createServiceAccountJwt', () => {
@@ -43,7 +58,11 @@ describe('createServiceAccountJwt', () => {
 		expect(parts).toHaveLength(3)
 
 		const [encodedHeader, encodedPayload, signature] = parts
-		const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'))
+		if (!encodedHeader || !encodedPayload || !signature) {
+			throw new Error('Expected 3 JWT segments')
+		}
+
+		const payload: unknown = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'))
 		expect(payload).toEqual({
 			iss: serviceAccount.client_email,
 			scope: 'https://www.googleapis.com/auth/chromewebstore',
@@ -61,22 +80,27 @@ describe('createServiceAccountJwt', () => {
 
 describe('publishExtension', () => {
 	it('exchanges JWT, uploads zip, polls IN_PROGRESS status, and publishes', async () => {
-		const calls = []
-		const fetchImpl = vi.fn(async (url, init) => {
+		const calls: Array<{ url: string; method: string | undefined }> = []
+		const fetchImpl: typeof fetch = vi.fn<typeof fetch>(async (input, init) => {
+			const url = requestUrl(input)
 			calls.push({ url, method: init?.method })
 			if (url === 'https://oauth2.googleapis.com/token') {
 				return jsonResponse({ access_token: 'tok-123' })
 			}
 			if (url.endsWith(':upload')) {
-				expect(init?.headers?.Authorization).toBe('Bearer tok-123')
-				expect(init?.headers?.['Content-Type']).toBe('application/zip')
+				const headers = new Headers(init?.headers)
+				expect(headers.get('Authorization')).toBe('Bearer tok-123')
+				expect(headers.get('Content-Type')).toBe('application/zip')
 				return jsonResponse({ uploadState: 'IN_PROGRESS', crxVersion: '0.1.2' })
 			}
 			if (url.endsWith(':fetchStatus')) {
 				return jsonResponse({ lastAsyncUploadState: 'SUCCEEDED' })
 			}
 			if (url.endsWith(':publish')) {
-				expect(JSON.parse(String(init?.body))).toEqual({ publishType: 'DEFAULT_PUBLISH' })
+				expect(typeof init?.body).toBe('string')
+				if (typeof init?.body === 'string') {
+					expect(JSON.parse(init.body)).toEqual({ publishType: 'DEFAULT_PUBLISH' })
+				}
 				return jsonResponse({ state: 'PENDING_REVIEW' })
 			}
 			throw new Error(`Unexpected URL: ${url}`)
@@ -113,7 +137,8 @@ describe('publishExtension', () => {
 	})
 
 	it('throws when upload fails', async () => {
-		const fetchImpl = vi.fn(async (url) => {
+		const fetchImpl: typeof fetch = vi.fn<typeof fetch>(async (input) => {
+			const url = requestUrl(input)
 			if (url === 'https://oauth2.googleapis.com/token') {
 				return jsonResponse({ access_token: 'tok-123' })
 			}

@@ -98,7 +98,7 @@ Run after merging the release changes into `main` and verifying `dist/` manually
    git tag v<version>
    git push origin v<version>
    ```
-   [`.github/workflows/release.yml`](../.github/workflows/release.yml) verifies the tag matches `package.json`, runs `pnpm run package` (format, lint, typecheck, tests, build, zip with `manifest.json` at root and no `.map` files), generates grouped release notes from Conventional Commits via [`cliff.toml`](../cliff.toml) (`git-cliff`), publishes the GitHub Release with `hn-parallax-<version>.zip`, and runs [`scripts/publish-store.mjs`](../scripts/publish-store.mjs) to upload the zip via the Chrome Web Store API v2 and submit it for review (`DEFAULT_PUBLISH`).
+   [`.github/workflows/release.yml`](../.github/workflows/release.yml) verifies the tag matches `package.json`, runs `pnpm run package` (format, lint, typecheck, tests, build, zip with `manifest.json` at root and no `.map` files), generates grouped release notes from Conventional Commits via [`cliff.toml`](../cliff.toml) (`git-cliff`), publishes the GitHub Release with `hn-parallax-<version>.zip`, and runs [`scripts/publish-store.ts`](../scripts/publish-store.ts) to upload the zip via the Chrome Web Store API v2 and submit it for review (`DEFAULT_PUBLISH`).
 3. After approval, Chrome updates installed users automatically.
 
 ## Automated store submission setup (one-time)

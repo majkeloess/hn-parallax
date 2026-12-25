@@ -53,7 +53,7 @@ Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, 
 
 ## Release
 
-Bump `version` in `package.json` (`scripts/build.mjs` stamps it into `dist/manifest.json`), then run:
+Bump `version` in `package.json` (`scripts/build.ts` stamps it into `dist/manifest.json`), then run:
 
 ```sh
 pnpm run package

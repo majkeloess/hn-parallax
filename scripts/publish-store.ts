@@ -14,7 +14,6 @@ const serviceAccountSchema = z.object({
 	client_email: z.string().min(1),
 	private_key: z.string().min(1),
 	token_uri: z
-		.string()
 		.url()
 		.refine(
 			(value) => {
@@ -29,6 +28,8 @@ const serviceAccountSchema = z.object({
 		)
 		.optional(),
 })
+
+export type ServiceAccount = z.infer<typeof serviceAccountSchema>
 
 const tokenResponseSchema = z.object({
 	access_token: z.string().min(1),
@@ -55,12 +56,28 @@ const publishResponseSchema = z.object({
 	state: z.string().min(1),
 })
 
-function base64UrlEncode(input) {
+export type PublishExtensionOptions = {
+	zipBytes: Uint8Array
+	publisherId: string
+	extensionId: string
+	serviceAccount: ServiceAccount
+	fetchImpl?: typeof fetch
+	sleep?: (ms: number) => Promise<void>
+	pollIntervalMs?: number
+	pollTimeoutMs?: number
+}
+
+export type PublishExtensionResult = {
+	crxVersion: string | undefined
+	publishState: string
+}
+
+function base64UrlEncode(input: string): string {
 	return Buffer.from(input).toString('base64url')
 }
 
-export function parseServiceAccount(rawJson) {
-	let parsed
+export function parseServiceAccount(rawJson: string): ServiceAccount {
+	let parsed: unknown
 	try {
 		parsed = JSON.parse(rawJson)
 	} catch (error) {
@@ -72,9 +89,9 @@ export function parseServiceAccount(rawJson) {
 }
 
 export function createServiceAccountJwt(
-	serviceAccount,
-	nowSeconds = Math.floor(Date.now() / 1000),
-) {
+	serviceAccount: ServiceAccount,
+	nowSeconds: number = Math.floor(Date.now() / 1000),
+): string {
 	const tokenUri = serviceAccount.token_uri ?? DEFAULT_TOKEN_URI
 	const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))
 	const payload = base64UrlEncode(
@@ -94,7 +111,7 @@ export function createServiceAccountJwt(
 	return `${signingInput}.${signature}`
 }
 
-async function readJsonOrThrow(response, label) {
+async function readJsonOrThrow(response: Response, label: string): Promise<unknown> {
 	const text = await response.text()
 	if (!response.ok) {
 		throw new Error(`${label} failed (${response.status} ${response.statusText}): ${text}`)
@@ -106,7 +123,10 @@ async function readJsonOrThrow(response, label) {
 	}
 }
 
-export async function exchangeJwtForAccessToken(serviceAccount, fetchImpl = fetch) {
+export async function exchangeJwtForAccessToken(
+	serviceAccount: ServiceAccount,
+	fetchImpl: typeof fetch = fetch,
+): Promise<string> {
 	const tokenUri = serviceAccount.token_uri ?? DEFAULT_TOKEN_URI
 	const assertion = createServiceAccountJwt(serviceAccount)
 	const body = new URLSearchParams({
@@ -122,7 +142,7 @@ export async function exchangeJwtForAccessToken(serviceAccount, fetchImpl = fetc
 	return payload.access_token
 }
 
-function defaultSleep(ms) {
+function defaultSleep(ms: number): Promise<void> {
 	return new Promise((resolvePromise) => {
 		setTimeout(resolvePromise, ms)
 	})
@@ -137,7 +157,7 @@ export async function publishExtension({
 	sleep = defaultSleep,
 	pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
 	pollTimeoutMs = DEFAULT_POLL_TIMEOUT_MS,
-}) {
+}: PublishExtensionOptions): Promise<PublishExtensionResult> {
 	const accessToken = await exchangeJwtForAccessToken(serviceAccount, fetchImpl)
 	const itemPath = `publishers/${encodeURIComponent(publisherId)}/items/${encodeURIComponent(extensionId)}`
 	const authHeaders = { Authorization: `Bearer ${accessToken}` }
@@ -148,7 +168,7 @@ export async function publishExtension({
 			...authHeaders,
 			'Content-Type': 'application/zip',
 		},
-		body: zipBytes,
+		body: Buffer.from(zipBytes),
 	})
 	const uploadResult = uploadResponseSchema.parse(
 		await readJsonOrThrow(uploadResponse, 'Chrome Web Store upload'),
@@ -197,7 +217,7 @@ export async function publishExtension({
 	}
 }
 
-function requireEnv(name) {
+function requireEnv(name: string): string {
 	const value = process.env[name]?.trim()
 	if (!value) {
 		throw new Error(`Missing required environment variable: ${name}`)
@@ -205,10 +225,10 @@ function requireEnv(name) {
 	return value
 }
 
-async function main() {
+async function main(): Promise<void> {
 	const zipArg = process.argv[2]
 	if (!zipArg) {
-		throw new Error('Usage: node scripts/publish-store.mjs <path-to-extension.zip>')
+		throw new Error('Usage: node scripts/publish-store.ts <path-to-extension.zip>')
 	}
 
 	const serviceAccount = parseServiceAccount(requireEnv('CWS_SERVICE_ACCOUNT_JSON'))
@@ -228,12 +248,12 @@ async function main() {
 	)
 }
 
+const entryArg = process.argv[1]
 const isEntryPoint =
-	typeof process.argv[1] === 'string' &&
-	import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+	typeof entryArg === 'string' && import.meta.url === pathToFileURL(resolve(entryArg)).href
 
 if (isEntryPoint) {
-	main().catch((error) => {
+	main().catch((error: unknown) => {
 		console.error(error instanceof Error ? error.message : String(error))
 		process.exitCode = 1
 	})
