@@ -98,9 +98,16 @@ Run after merging the release changes into `main` and verifying `dist/` manually
    git tag v<version>
    git push origin v<version>
    ```
-   [`.github/workflows/release.yml`](../.github/workflows/release.yml) verifies the tag matches `package.json`, runs `pnpm run package` (format, lint, typecheck, tests, build, zip with `manifest.json` at root and no `.map` files), generates grouped release notes from Conventional Commits via [`cliff.toml`](../cliff.toml) (`git-cliff`), and publishes the GitHub Release with `hn-parallax-<version>.zip` attached.
-3. Download `hn-parallax-<version>.zip` from the GitHub Release (or run `pnpm run package` locally), upload it in the Chrome Web Store dashboard, and click **Submit for review**.
-4. After approval, Chrome updates installed users automatically. Use **defer publish** or a staged rollout if you want to control timing.
+   [`.github/workflows/release.yml`](../.github/workflows/release.yml) verifies the tag matches `package.json`, runs `pnpm run package` (format, lint, typecheck, tests, build, zip with `manifest.json` at root and no `.map` files), generates grouped release notes from Conventional Commits via [`cliff.toml`](../cliff.toml) (`git-cliff`), publishes the GitHub Release with `hn-parallax-<version>.zip`, and runs [`scripts/publish-store.mjs`](../scripts/publish-store.mjs) to upload the zip via the Chrome Web Store API v2 and submit it for review (`DEFAULT_PUBLISH`).
+3. After approval, Chrome updates installed users automatically.
+
+## Automated store submission setup (one-time)
+
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) authenticates to the Chrome Web Store API v2 with a Google Cloud service account and three GitHub Actions repository secrets:
+
+- `CWS_SERVICE_ACCOUNT_JSON`: JSON key for a service account in a Google Cloud project with the **Chrome Web Store API** (`chromewebstore.googleapis.com`) enabled. Add the service account email in Chrome Web Store Developer Dashboard → **Account**.
+- `CWS_PUBLISHER_ID`: Publisher ID from Chrome Web Store Developer Dashboard → **Account** / Publisher settings.
+- `CWS_EXTENSION_ID`: 32-character extension ID from the item's store URL or **Package** tab.
 
 ## Review notes and risks
 
