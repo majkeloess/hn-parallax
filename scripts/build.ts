@@ -1,12 +1,12 @@
-import { watch as watchFile } from 'node:fs'
-import { existsSync } from 'node:fs'
+import { existsSync, watch as watchFile } from 'node:fs'
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import esbuild from 'esbuild'
+import { z } from 'zod'
 
 const watch = process.argv.includes('--watch')
 const outdir = 'dist'
 
-const STATIC_ASSETS = [
+const STATIC_ASSETS: ReadonlyArray<readonly [string, string]> = [
 	['src/options/options.html', `${outdir}/options.html`],
 	['src/options/options.css', `${outdir}/options.css`],
 	['src/digest/digest.html', `${outdir}/digest.html`],
@@ -14,8 +14,16 @@ const STATIC_ASSETS = [
 	['src/content/content.css', `${outdir}/content.css`],
 ]
 
-async function copyStaticAssets() {
-	const pkg = JSON.parse(await readFile('package.json', 'utf8'))
+const packageJsonSchema = z.object({
+	version: z.string().min(1),
+})
+
+const manifestJsonSchema = z.looseObject({
+	version: z.string().optional(),
+})
+
+async function copyStaticAssets(): Promise<void> {
+	const pkg = packageJsonSchema.parse(JSON.parse(await readFile('package.json', 'utf8')))
 	await cp('public', outdir, { recursive: true })
 	for (const [from, to] of STATIC_ASSETS) {
 		await cp(from, to)
@@ -23,7 +31,7 @@ async function copyStaticAssets() {
 
 	// package.json is the single source of the release version.
 	const manifestPath = `${outdir}/manifest.json`
-	const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+	const manifest = manifestJsonSchema.parse(JSON.parse(await readFile(manifestPath, 'utf8')))
 	manifest.version = pkg.version
 	await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
 }
@@ -59,7 +67,7 @@ if (watch) {
 	await context.watch()
 	for (const [from, to] of STATIC_ASSETS) {
 		watchFile(from, () => {
-			void cp(from, to).catch((error) => {
+			void cp(from, to).catch((error: unknown) => {
 				console.error(`Failed to copy ${from}:`, error)
 			})
 		})

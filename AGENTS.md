@@ -24,7 +24,7 @@ Load `dist/` as an unpacked extension in `chrome://extensions`; rebuild before m
 - Never read or send API keys from `src/content/`; only trusted extension surfaces (`src/digest/` for streaming, `src/background/` for model listing) call AI providers.
 - Parse external data (Algolia JSON, provider payloads, `chrome.storage.local`, runtime/port messages) with Zod at the boundary.
 - Sanitize all rendered model Markdown with DOMPurify and treat article text, titles, and comments as untrusted prompt data.
-- `package.json` is the single source of the extension version; `scripts/build.mjs` stamps it into `dist/manifest.json`.
+- `package.json` is the single source of the extension version; `scripts/build.ts` stamps it into `dist/manifest.json`.
 - Caching key format: `digest:v2:<storyId>:<provider>:<model>:<language>` (14-day TTL in `chrome.storage.local`).
 - Use Conventional Commits (`feat:`, `fix:`, `perf:`, `refactor:`, `docs:`, `test:`, `chore:`, `ci:`). `cliff.toml` (`git-cliff`) turns commit subjects directly into GitHub Release notes, so keep subjects clear and use `chore(release): v<version>` for version bumps (skipped in notes).
 - Squash merge pull requests to keep one commit per PR on `main`, matching repo history (`<type>: <subject> (#<pr>)`).
