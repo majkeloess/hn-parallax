@@ -72,5 +72,5 @@ git push origin v<version>
 
 - `package.json` is the single source of truth; `scripts/build.mjs` stamps the version into `dist/manifest.json`.
 - `chore(release): v<version>` is automatically skipped in generated release notes.
-- Pushing `v<version>` triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which verifies the tag matches `package.json`, runs `pnpm run package`, generates release notes with `git-cliff`, and publishes the GitHub Release with `hn-parallax-<version>.zip`.
-- See [docs/chrome-web-store.md](docs/chrome-web-store.md) for the Chrome Web Store upload step.
+- Pushing `v<version>` triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which verifies the tag matches `package.json`, runs `pnpm run package`, generates release notes with `git-cliff`, publishes the GitHub Release with `hn-parallax-<version>.zip`, and uploads + submits the zip to the Chrome Web Store via `scripts/publish-store.mjs`.
+- See [docs/chrome-web-store.md](docs/chrome-web-store.md) for the one-time Chrome Web Store API setup and store listing reference.

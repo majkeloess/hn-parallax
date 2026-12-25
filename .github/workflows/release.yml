@@ -61,3 +61,10 @@ jobs:
         with:
           files: release/*.zip
           body_path: RELEASE_NOTES.md
+
+      - name: Upload and submit to Chrome Web Store
+        run: node scripts/publish-store.mjs "release/hn-parallax-${GITHUB_REF_NAME#v}.zip"
+        env:
+          CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
