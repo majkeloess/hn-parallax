@@ -17,6 +17,7 @@ import {
 	isValidBaseUrl,
 	mergeSettings,
 	normalizeBaseUrl,
+	usesUnencryptedApiKey,
 } from '#extension/settings'
 
 const NOW = 1_800_000_000_000
@@ -133,6 +134,44 @@ describe('settings', () => {
 		expect(isValidBaseUrl('http://localhost:11434/v1')).toBe(true)
 		expect(isValidBaseUrl('file:///etc/passwd')).toBe(false)
 		expect(isValidBaseUrl('not a url')).toBe(false)
+	})
+
+	it('flags unencrypted API keys only for plain HTTP OpenAI-compatible endpoints', () => {
+		expect(
+			usesUnencryptedApiKey({
+				provider: 'openai',
+				baseUrl: 'http://example.com/v1',
+				apiKey: 'sk-test',
+			}),
+		).toBe(true)
+		expect(
+			usesUnencryptedApiKey({
+				provider: 'openai',
+				baseUrl: 'http://localhost:11434/v1',
+				apiKey: '   ',
+			}),
+		).toBe(false)
+		expect(
+			usesUnencryptedApiKey({
+				provider: 'openai',
+				baseUrl: 'https://api.openai.com/v1',
+				apiKey: 'sk-test',
+			}),
+		).toBe(false)
+		expect(
+			usesUnencryptedApiKey({
+				provider: 'anthropic',
+				baseUrl: 'http://localhost:11434/v1',
+				apiKey: 'sk-ant-test',
+			}),
+		).toBe(false)
+		expect(
+			usesUnencryptedApiKey({
+				provider: 'google',
+				baseUrl: 'http://localhost:11434/v1',
+				apiKey: 'AIza-test',
+			}),
+		).toBe(false)
 	})
 })
 
