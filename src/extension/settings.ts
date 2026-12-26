@@ -99,6 +99,16 @@ export function isCustomOpenAiBase(baseUrl: string): boolean {
 	return normalizeBaseUrl(baseUrl) !== DEFAULT_BASE_URL
 }
 
+export function usesUnencryptedApiKey(
+	settings: Pick<Settings, 'provider' | 'baseUrl' | 'apiKey'>,
+): boolean {
+	return (
+		settings.provider === 'openai' &&
+		/^http:\/\//i.test(settings.baseUrl.trim()) &&
+		settings.apiKey.trim().length > 0
+	)
+}
+
 export function mergeSettings(raw: unknown): Settings {
 	const parsed = rawSettingsSchema.safeParse(raw)
 	const value = parsed.success ? parsed.data : {}

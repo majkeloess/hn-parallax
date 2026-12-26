@@ -9,6 +9,7 @@ import {
 	isValidBaseUrl,
 	mergeSettings,
 	saveSettings,
+	usesUnencryptedApiKey,
 	type ProviderId,
 	type Settings,
 } from '#extension/settings'
@@ -65,17 +66,25 @@ function draftSettings(): Settings {
 	})
 }
 
+function selectedProvider(): ProviderId {
+	return providerEl.value === 'anthropic' || providerEl.value === 'google'
+		? providerEl.value
+		: 'openai'
+}
+
 function applyProviderUi(): void {
-	const provider: ProviderId =
-		providerEl.value === 'anthropic' || providerEl.value === 'google' ? providerEl.value : 'openai'
+	const provider = selectedProvider()
 	baseUrlField.hidden = provider !== 'openai'
 	providerHint.textContent = PROVIDER_HINTS[provider]
 	updateHttpWarning()
 }
 
 function updateHttpWarning(): void {
-	const usesPlainHttp = /^http:\/\//i.test(baseUrlEl.value.trim())
-	httpWarning.hidden = !(usesPlainHttp && apiKeyEl.value.trim().length > 0)
+	httpWarning.hidden = !usesUnencryptedApiKey({
+		provider: selectedProvider(),
+		baseUrl: baseUrlEl.value,
+		apiKey: apiKeyEl.value,
+	})
 }
 
 function showSave(text: string, isError: boolean): void {
